@@ -1,0 +1,26 @@
+[project]
+name = "linkcheck"
+version = "0.1.0"
+description = "Check the links in markdown files"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+linkcheck = "linkcheck.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff==0.17.8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
