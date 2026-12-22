@@ -6,7 +6,9 @@ from pathlib import Path
 
 # A link's optional title: "title", 'title' or (title); a backslash escapes a delimiter in it.
 TITLE = r""""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\)"""
-INLINE_LINK = re.compile(rf"\[[^\]]*\]\(([^)\s]+)(?:\s+(?:{TITLE})\s*)?\)")
+# An odd number of backslashes before the `[` escapes it; pairs are escaped backslashes.
+UNESCAPED = r"(?<!\\)(?:\\\\)*"
+INLINE_LINK = re.compile(rf"{UNESCAPED}\[[^\]]*\]\(([^)\s]+)(?:\s+(?:{TITLE})\s*)?\)")
 
 
 def find_links(text: str) -> list[str]:
