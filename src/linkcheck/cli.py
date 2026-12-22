@@ -75,7 +75,7 @@ def main(argv: list[str] | None = None) -> int:
             status = 1
             continue
         links = find_links(text)
-        if args.count and links:
+        if args.count:
             print(f"{path}: {len(links)}")
             continue
         for link in links:

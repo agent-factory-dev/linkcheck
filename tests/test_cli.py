@@ -176,6 +176,37 @@ def test_count_prints_the_number_of_links(tmp_path, capsys):
     assert capsys.readouterr().out == f"{page}: 3\n"
 
 
+@pytest.mark.parametrize("text", ["", "No links here.\n", "<!-- [a](a.md) -->\n"])
+def test_count_lists_a_file_without_links_as_0(tmp_path, capsys, text):
+    page = tmp_path / "page.md"
+    page.write_text(text, encoding="utf-8")
+
+    assert main(["--count", str(page)]) == 0
+
+    assert capsys.readouterr().out == f"{page}: 0\n"
+
+
+def test_count_lists_files_and_standard_input_without_links_in_order(tmp_path, stdin, capsys):
+    empty = tmp_path / "empty.md"
+    empty.write_text("", encoding="utf-8")
+    page = tmp_path / "page.md"
+    page.write_text("[a](a.md)\n", encoding="utf-8")
+    stdin("")
+
+    assert main(["--count", str(empty), "-", str(page)]) == 0
+
+    assert capsys.readouterr().out == f"{empty}: 0\n-: 0\n{page}: 1\n"
+
+
+def test_a_file_without_links_prints_nothing_without_count(tmp_path, capsys):
+    page = tmp_path / "page.md"
+    page.write_text("No links here.\n", encoding="utf-8")
+
+    assert main([str(page)]) == 0
+
+    assert capsys.readouterr().out == ""
+
+
 def test_count_goes_through_the_files_in_order(tmp_path, stdin, capsys):
     first = tmp_path / "first.md"
     first.write_text("[a](a.md) [b](b.md)\n", encoding="utf-8")

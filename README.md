@@ -17,7 +17,7 @@ uv run linkcheck --version  # print the installed version
 
 `-` reads markdown from standard input, and its links are listed with `-` as the file name: `-: b.md`. It can stand among file names and is read in its turn: `linkcheck page.md -` lists the links of `page.md` first, then those of standard input.
 
-`--count` prints the number of links in place of the links: `page.md: 3`.
+`--count` prints the number of links in place of the links: `page.md: 3`. Each file that is read gets one line, in the order given; a file without links is listed as `page.md: 0`.
 
 ## Develop
 
