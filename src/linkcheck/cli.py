@@ -15,7 +15,33 @@ TEXT = r"(?:\\[\s\S]|[^\]\\])*"
 INLINE_LINK = re.compile(rf"{UNESCAPED}\[{TEXT}\]\(\s*([^)\s]+)(?:\s+(?:{TITLE}))?\s*\)")
 # An HTML comment, over any number of lines; one that is never closed does not match.
 # `<!-->` and `<!--->` are whole comments too.
-COMMENT = re.compile(rf"{UNESCAPED}<!--(?:-?>|.*?-->)", re.DOTALL)
+COMMENT = rf"{UNESCAPED}<!--(?:-?>|[\s\S]*?-->)"
+GAP = rf"(?:\s|{COMMENT})"
+# A link up to its title, then the title. Comments can stand anywhere in the link but in its title,
+# and a `]` or `)` in a comment does not count. The possessive `*+` and `++` keep a comment whole:
+# they never go back into it to read it as text.
+TITLED_LINK = (
+    rf"({UNESCAPED}\[(?:{COMMENT}|\\[\s\S]|[^\]\\])*+\]"
+    rf"\({GAP}*+(?:(?!{COMMENT})[^)\s])++{GAP}++)"
+    rf"({TITLE})(?={GAP}*+\))"
+)
+TITLED_LINK_OR_COMMENT = re.compile(rf"{TITLED_LINK}|{COMMENT}")
+
+
+def drop_comments(text: str) -> str:
+    """The text with a space for each HTML comment; a `<!--` in a link's title starts none."""
+
+    def replace(match: re.Match[str]) -> str:
+        before_title, title = match.groups()
+        # A space, not nothing: the text on both sides of a comment must not join into a link.
+        return " " if title is None else re.sub(COMMENT, " ", before_title) + title
+
+    # A `<!--` after the last `-->` is never closed. Stop at the first one: looking for the end of
+    # each of them again from every `[` before it is very slow on a file with many of both.
+    unclosed = text.find("<!--", text.rfind("-->") + 1)
+    if unclosed == -1:
+        unclosed = len(text)
+    return TITLED_LINK_OR_COMMENT.sub(replace, text[:unclosed]) + text[unclosed:]
 
 
 def find_links(text: str) -> list[str]:
@@ -23,8 +49,7 @@ def find_links(text: str) -> list[str]:
 
     Links in HTML comments are left out.
     """
-    # A space, not nothing: the text on both sides of a comment must not join into a link.
-    return INLINE_LINK.findall(COMMENT.sub(" ", text))
+    return INLINE_LINK.findall(drop_comments(text))
 
 
 def main(argv: list[str] | None = None) -> int:

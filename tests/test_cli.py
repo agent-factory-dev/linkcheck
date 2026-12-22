@@ -116,6 +116,57 @@ def test_links_in_html_comments_are_not_listed(tmp_path, capsys, text, targets):
     assert capsys.readouterr().out == "".join(f"{page}: {target}\n" for target in targets)
 
 
+@pytest.mark.parametrize(
+    ("text", "targets"),
+    [
+        (
+            '[x](x.md "<!--") [a](a.md) <!-- [old](old.md) --> [b](b.md)',
+            ["x.md", "a.md", "b.md"],
+        ),
+        (
+            "[x](x.md '<!--') [a](a.md) <!-- [old](old.md) --> [b](b.md)",
+            ["x.md", "a.md", "b.md"],
+        ),
+        (
+            "[x](x.md (<!--)) [a](a.md) <!-- [old](old.md) --> [b](b.md)",
+            ["x.md", "a.md", "b.md"],
+        ),
+        ('[x](x.md "<!--") [y](y.md "-->")', ["x.md", "y.md"]),
+        ('[x](x.md "<!--")\n[a](a.md)\n<!-- note -->', ["x.md", "a.md"]),
+        # Real comments in the link itself, before and after its title.
+        ('[x <!-- ] --> y](x.md "<!--") [a](a.md) <!-- c -->', ["x.md", "a.md"]),
+        ('[x](<!-- c --> x.md <!-- c --> "<!--" <!-- c -->) [a](a.md)', ["x.md", "a.md"]),
+    ],
+)
+def test_a_comment_opener_in_a_link_title_is_title_text(tmp_path, capsys, text, targets):
+    page = tmp_path / "page.md"
+    page.write_text(f"{text}\n", encoding="utf-8")
+
+    assert main([str(page)]) == 0
+
+    assert capsys.readouterr().out == "".join(f"{page}: {target}\n" for target in targets)
+
+
+@pytest.mark.parametrize(
+    ("text", "targets"),
+    [
+        # The link is itself in a comment.
+        ('<!-- [x](x.md "<!--") --> [a](a.md)', ["a.md"]),
+        # The comment starts in the link text, before any title.
+        ('[one <!-- ](no.md "t") --> two](b.md)', ["b.md"]),
+        # The escaped bracket means there is no link, so there is no title.
+        (r'\[x](x.md "<!--") [a](a.md) <!-- c --> [b](b.md)', ["b.md"]),
+    ],
+)
+def test_a_comment_opener_outside_a_link_title_starts_a_comment(tmp_path, capsys, text, targets):
+    page = tmp_path / "page.md"
+    page.write_text(f"{text}\n", encoding="utf-8")
+
+    assert main([str(page)]) == 0
+
+    assert capsys.readouterr().out == "".join(f"{page}: {target}\n" for target in targets)
+
+
 def test_version_prints_the_name_and_the_installed_version(capsys):
     with pytest.raises(SystemExit) as stop:
         main(["--version"])
