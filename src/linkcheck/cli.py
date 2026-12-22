@@ -9,11 +9,17 @@ TITLE = r""""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\)"""
 # An odd number of backslashes before the `[` escapes it; pairs are escaped backslashes.
 UNESCAPED = r"(?<!\\)(?:\\\\)*"
 INLINE_LINK = re.compile(rf"{UNESCAPED}\[[^\]]*\]\(([^)\s]+)(?:\s+(?:{TITLE})\s*)?\)")
+# An HTML comment, over any number of lines; one that is never closed does not match.
+COMMENT = re.compile(rf"{UNESCAPED}<!--.*?-->", re.DOTALL)
 
 
 def find_links(text: str) -> list[str]:
-    """The targets of the inline links (`[text](target "title")`, title optional), in order."""
-    return INLINE_LINK.findall(text)
+    """The targets of the inline links (`[text](target "title")`, title optional), in order.
+
+    Links in HTML comments are left out.
+    """
+    # A space, not nothing: the text on both sides of a comment must not join into a link.
+    return INLINE_LINK.findall(COMMENT.sub(" ", text))
 
 
 def main(argv: list[str] | None = None) -> int:

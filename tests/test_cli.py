@@ -49,3 +49,26 @@ def test_an_escaped_bracket_does_not_start_a_link(tmp_path, capsys, text, target
     assert main([str(page)]) == 0
 
     assert capsys.readouterr().out == "".join(f"{page}: {target}\n" for target in targets)
+
+
+@pytest.mark.parametrize(
+    ("text", "targets"),
+    [
+        ("[one](1.md) <!-- [old](old.md) --> [two](2.md)", ["1.md", "2.md"]),
+        ("[one](1.md)\n<!--\n[old](old.md)\n[older](older.md)\n-->\n[two](2.md)", ["1.md", "2.md"]),
+        (
+            "[one](1.md) <!-- [x](x.md) --> [two](2.md)\n<!-- [y](y.md)\n--> [three](3.md)",
+            ["1.md", "2.md", "3.md"],
+        ),
+        ("[text]<!-- not a link -->(a.md) [b](b.md)", ["b.md"]),
+        (r"\<!-- [shown](a.md) --> [b](b.md)", ["a.md", "b.md"]),
+        ("[one](1.md) <!-- [two](2.md)", ["1.md", "2.md"]),
+    ],
+)
+def test_links_in_html_comments_are_not_listed(tmp_path, capsys, text, targets):
+    page = tmp_path / "page.md"
+    page.write_text(f"{text}\n", encoding="utf-8")
+
+    assert main([str(page)]) == 0
+
+    assert capsys.readouterr().out == "".join(f"{page}: {target}\n" for target in targets)
