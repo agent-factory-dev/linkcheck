@@ -28,13 +28,17 @@ def find_links(text: str) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="linkcheck", description=__doc__)
     parser.add_argument("--version", action="version", version=f"%(prog)s {version('linkcheck')}")
-    parser.add_argument("files", nargs="+", help="markdown files to read")
+    parser.add_argument("files", nargs="+", help="markdown files to read; - reads standard input")
     args = parser.parse_args(argv)
     status = 0
     for name in args.files:
         path = Path(name)
         try:
-            text = path.read_text(encoding="utf-8")
+            if name == "-":
+                # The bytes, not `sys.stdin.read()`: that decodes by locale, and files are UTF-8.
+                text = sys.stdin.buffer.read().decode("utf-8")
+            else:
+                text = path.read_text(encoding="utf-8")
         except FileNotFoundError:
             # `name`, not `path`: Path normalizes, and the message shows the path as given.
             print(f"linkcheck: {name}: no such file", file=sys.stderr)

@@ -1,3 +1,4 @@
+import io
 from importlib.metadata import version
 
 import pytest
@@ -135,3 +136,60 @@ def test_each_missing_file_is_named_in_the_order_given(tmp_path, capsys):
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == "".join(f"linkcheck: {path}: no such file\n" for path in missing)
+
+
+@pytest.fixture
+def stdin(monkeypatch):
+    """Put text on standard input as UTF-8 bytes, under a locale that is not UTF-8."""
+
+    def put(text):
+        stream = io.TextIOWrapper(io.BytesIO(text.encode("utf-8")), encoding="ascii")
+        monkeypatch.setattr("sys.stdin", stream)
+
+    return put
+
+
+def test_a_dash_reads_standard_input(stdin, capsys):
+    stdin("[b](b.md)")
+
+    assert main(["-"]) == 0
+
+    assert capsys.readouterr().out == "-: b.md\n"
+
+
+def test_standard_input_is_read_as_utf_8(stdin, capsys):
+    stdin("[café](café.md)\n")
+
+    assert main(["-"]) == 0
+
+    assert capsys.readouterr().out == "-: café.md\n"
+
+
+def test_a_dash_after_a_file_name_is_read_after_it(tmp_path, stdin, capsys):
+    page = tmp_path / "page.md"
+    page.write_text("[a](a.md)\n", encoding="utf-8")
+    stdin("[b](b.md)\n")
+
+    assert main([str(page), "-"]) == 0
+
+    assert capsys.readouterr().out == f"{page}: a.md\n-: b.md\n"
+
+
+def test_a_dash_between_file_names_is_read_in_its_turn(tmp_path, stdin, capsys):
+    first = tmp_path / "first.md"
+    first.write_text("[a](a.md)\n", encoding="utf-8")
+    last = tmp_path / "last.md"
+    last.write_text("[c](c.md)\n", encoding="utf-8")
+    stdin("[b](b.md)\n")
+
+    assert main([str(first), "-", str(last)]) == 0
+
+    assert capsys.readouterr().out == f"{first}: a.md\n-: b.md\n{last}: c.md\n"
+
+
+def test_help_describes_the_dash(capsys):
+    with pytest.raises(SystemExit) as stop:
+        main(["--help"])
+
+    assert stop.value.code == 0
+    assert "- reads standard input" in " ".join(capsys.readouterr().out.split())
