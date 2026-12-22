@@ -9,7 +9,7 @@ from pathlib import Path
 TITLE = r""""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\)"""
 # An odd number of backslashes before the `[` escapes it; pairs are escaped backslashes.
 UNESCAPED = r"(?<!\\)(?:\\\\)*"
-INLINE_LINK = re.compile(rf"{UNESCAPED}\[[^\]]*\]\(([^)\s]+)(?:\s+(?:{TITLE})\s*)?\)")
+INLINE_LINK = re.compile(rf"{UNESCAPED}\[[^\]]*\]\(\s*([^)\s]+)(?:\s+(?:{TITLE}))?\s*\)")
 # An HTML comment, over any number of lines; one that is never closed does not match.
 COMMENT = re.compile(rf"{UNESCAPED}<!--.*?-->", re.DOTALL)
 

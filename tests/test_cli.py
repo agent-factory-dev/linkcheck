@@ -33,6 +33,19 @@ def test_lists_a_link_with_a_title_by_its_target_only(tmp_path, capsys, title):
 
 
 @pytest.mark.parametrize(
+    "link",
+    ["[a]( b.md)", "[a](b.md )", "[a]( b.md )", "[a](  b.md  )", '[a]( b.md "Title" )'],
+)
+def test_spaces_around_the_address_are_not_part_of_it(tmp_path, capsys, link):
+    page = tmp_path / "page.md"
+    page.write_text(f"[one](1.md) and {link} and [two](2.md)\n", encoding="utf-8")
+
+    assert main([str(page)]) == 0
+
+    assert capsys.readouterr().out == f"{page}: 1.md\n{page}: b.md\n{page}: 2.md\n"
+
+
+@pytest.mark.parametrize(
     ("text", "targets"),
     [
         (r"\[text](a.md)", []),
