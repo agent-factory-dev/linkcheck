@@ -12,7 +12,8 @@ TITLE = r""""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\)"""
 UNESCAPED = r"(?<!\\)(?:\\\\)*"
 INLINE_LINK = re.compile(rf"{UNESCAPED}\[[^\]]*\]\(\s*([^)\s]+)(?:\s+(?:{TITLE}))?\s*\)")
 # An HTML comment, over any number of lines; one that is never closed does not match.
-COMMENT = re.compile(rf"{UNESCAPED}<!--.*?-->", re.DOTALL)
+# `<!-->` and `<!--->` are whole comments too.
+COMMENT = re.compile(rf"{UNESCAPED}<!--(?:-?>|.*?-->)", re.DOTALL)
 
 
 def find_links(text: str) -> list[str]:
