@@ -1,6 +1,7 @@
 """The `linkcheck` command: list the inline links of markdown files."""
 
 import argparse
+import os
 import re
 import sys
 from importlib.metadata import version
@@ -60,6 +61,26 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("files", nargs="+", help="markdown files to read; - reads standard input")
     args = parser.parse_args(argv)
+    try:
+        status = print_links(args)
+        # Flush here: when Python does it at exit, a closed pipe can no longer be caught.
+        # `print`, not `sys.stdout.flush()`: `sys.stdout` is None when it is closed at the start.
+        print(end="", flush=True)
+    except BrokenPipeError:
+        # Only a stream whose reader is gone goes to devnull, so that its flush at exit cannot fail
+        # again. The pipe can be that of stderr alone; what is in stdout's buffer is still wanted.
+        for stream in (sys.stdout, sys.stderr):
+            try:
+                print(end="", file=stream, flush=True)
+            except BrokenPipeError:
+                with open(os.devnull, "wb") as devnull:
+                    os.dup2(devnull.fileno(), stream.fileno())
+        return 1
+    return status
+
+
+def print_links(args: argparse.Namespace) -> int:
+    """Print the links of each file, or their number, and return the exit code."""
     status = 0
     for name in args.files:
         path = Path(name)
