@@ -11,10 +11,13 @@ This is the demo repo of [Agent Factory](https://github.com/eoin-james-factory-l
 ```sh
 uv run linkcheck README.md
 uv run linkcheck - < README.md  # read standard input
+uv run linkcheck --count README.md  # print how many links it has
 uv run linkcheck --version  # print the installed version
 ```
 
 `-` reads markdown from standard input, and its links are listed with `-` as the file name: `-: b.md`. It can stand among file names and is read in its turn: `linkcheck page.md -` lists the links of `page.md` first, then those of standard input.
+
+`--count` prints the number of links in place of the links: `page.md: 3`.
 
 ## Develop
 

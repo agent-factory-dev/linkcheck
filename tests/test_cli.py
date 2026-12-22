@@ -167,6 +167,38 @@ def test_a_comment_opener_outside_a_link_title_starts_a_comment(tmp_path, capsys
     assert capsys.readouterr().out == "".join(f"{page}: {target}\n" for target in targets)
 
 
+def test_count_prints_the_number_of_links(tmp_path, capsys):
+    page = tmp_path / "page.md"
+    page.write_text("[a](a.md) [b](b.md)\n[c](c.md)\n", encoding="utf-8")
+
+    assert main(["--count", str(page)]) == 0
+
+    assert capsys.readouterr().out == f"{page}: 3\n"
+
+
+def test_count_goes_through_the_files_in_order(tmp_path, stdin, capsys):
+    first = tmp_path / "first.md"
+    first.write_text("[a](a.md) [b](b.md)\n", encoding="utf-8")
+    missing = tmp_path / "missing.md"
+    last = tmp_path / "last.md"
+    last.write_text("[c](c.md)\n", encoding="utf-8")
+    stdin("[d](d.md) [e](e.md) [f](f.md)\n")
+
+    assert main(["--count", str(first), str(missing), "-", str(last)]) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == f"{first}: 2\n-: 3\n{last}: 1\n"
+    assert captured.err == f"linkcheck: {missing}: no such file\n"
+
+
+def test_help_describes_count(capsys):
+    with pytest.raises(SystemExit) as stop:
+        main(["--help"])
+
+    assert stop.value.code == 0
+    assert "print how many links each file has" in " ".join(capsys.readouterr().out.split())
+
+
 def test_version_prints_the_name_and_the_installed_version(capsys):
     with pytest.raises(SystemExit) as stop:
         main(["--version"])
