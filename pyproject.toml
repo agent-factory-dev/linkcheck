@@ -10,7 +10,8 @@ dependencies = []
 linkcheck = "linkcheck.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff==0.17.8"]
+# hatchling and editables build this package; listed here so that uv.lock pins them by hash
+dev = ["editables>=0.5", "hatchling>=1.27", "pytest>=8", "ruff==0.17.8"]
 
 [build-system]
 requires = ["hatchling"]
