@@ -105,3 +105,28 @@ def test_no_arguments_is_a_usage_error(capsys):
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err.startswith("usage: linkcheck")
+
+
+def test_a_missing_file_is_named_and_the_other_files_are_still_read(tmp_path, capsys):
+    first = tmp_path / "first.md"
+    first.write_text("[a](a.md)\n", encoding="utf-8")
+    missing = tmp_path / "missing.md"
+    last = tmp_path / "last.md"
+    last.write_text("[b](b.md)\n", encoding="utf-8")
+
+    assert main([str(first), str(missing), str(last)]) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == f"{first}: a.md\n{last}: b.md\n"
+    assert captured.err == f"linkcheck: {missing}: no such file\n"
+
+
+def test_each_missing_file_is_named_in_the_order_given(tmp_path, capsys):
+    # The `/./` checks that a path is shown as given, not normalized.
+    missing = [f"{tmp_path}/./z.md", f"{tmp_path}/a.md"]
+
+    assert main(missing) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "".join(f"linkcheck: {path}: no such file\n" for path in missing)

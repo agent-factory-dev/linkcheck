@@ -2,6 +2,7 @@
 
 import argparse
 import re
+import sys
 from importlib.metadata import version
 from pathlib import Path
 
@@ -26,9 +27,18 @@ def find_links(text: str) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="linkcheck", description=__doc__)
     parser.add_argument("--version", action="version", version=f"%(prog)s {version('linkcheck')}")
-    parser.add_argument("files", nargs="+", type=Path, help="markdown files to read")
+    parser.add_argument("files", nargs="+", help="markdown files to read")
     args = parser.parse_args(argv)
-    for path in args.files:
-        for link in find_links(path.read_text(encoding="utf-8")):
+    status = 0
+    for name in args.files:
+        path = Path(name)
+        try:
+            text = path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            # `name`, not `path`: Path normalizes, and the message shows the path as given.
+            print(f"linkcheck: {name}: no such file", file=sys.stderr)
+            status = 1
+            continue
+        for link in find_links(text):
             print(f"{path}: {link}")
-    return 0
+    return status
