@@ -70,6 +70,27 @@ def test_an_escaped_bracket_does_not_start_a_link(tmp_path, capsys, text, target
 @pytest.mark.parametrize(
     ("text", "targets"),
     [
+        (r"[a\](a.md)", []),
+        (r"[a \] b](b.md)", ["b.md"]),
+        (r"[a\\](b.md)", ["b.md"]),
+        (r"[a\\\](a.md)", []),
+        (r"[a\](a.md) [b](b.md)", ["b.md"]),
+        # A backslash at the end of a line is a hard line break, not an escape.
+        ("[a\\\nb](b.md)", ["b.md"]),
+    ],
+)
+def test_an_escaped_bracket_does_not_end_the_link_text(tmp_path, capsys, text, targets):
+    page = tmp_path / "page.md"
+    page.write_text(text, encoding="utf-8")
+
+    assert main([str(page)]) == 0
+
+    assert capsys.readouterr().out == "".join(f"{page}: {target}\n" for target in targets)
+
+
+@pytest.mark.parametrize(
+    ("text", "targets"),
+    [
         ("[one](1.md) <!-- [old](old.md) --> [two](2.md)", ["1.md", "2.md"]),
         ("[one](1.md)\n<!--\n[old](old.md)\n[older](older.md)\n-->\n[two](2.md)", ["1.md", "2.md"]),
         (
