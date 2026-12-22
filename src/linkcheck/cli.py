@@ -55,6 +55,9 @@ def find_links(text: str) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="linkcheck", description=__doc__)
     parser.add_argument("--version", action="version", version=f"%(prog)s {version('linkcheck')}")
+    parser.add_argument(
+        "--count", action="store_true", help="print how many links each file has, not the links"
+    )
     parser.add_argument("files", nargs="+", help="markdown files to read; - reads standard input")
     args = parser.parse_args(argv)
     status = 0
@@ -71,6 +74,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"linkcheck: {name}: no such file", file=sys.stderr)
             status = 1
             continue
-        for link in find_links(text):
+        links = find_links(text)
+        if args.count:
+            print(f"{path}: {len(links)}")
+            continue
+        for link in links:
             print(f"{path}: {link}")
     return status
