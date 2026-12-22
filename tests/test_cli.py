@@ -78,6 +78,11 @@ def test_an_escaped_bracket_does_not_start_a_link(tmp_path, capsys, text, target
         ("[text]<!-- not a link -->(a.md) [b](b.md)", ["b.md"]),
         (r"\<!-- [shown](a.md) --> [b](b.md)", ["a.md", "b.md"]),
         ("[one](1.md) <!-- [two](2.md)", ["1.md", "2.md"]),
+        # `<!-->` and `<!--->` are whole comments, with nothing in them.
+        ("<!--> [a](a.md) <!-- [x](x.md) --> [b](b.md)", ["a.md", "b.md"]),
+        ("<!---> [a](a.md) <!-- [x](x.md) --> [b](b.md)", ["a.md", "b.md"]),
+        ("<!-->\n[a](a.md)\n<!--\n[x](x.md)\n-->\n[b](b.md)", ["a.md", "b.md"]),
+        ("<!----> [a](a.md) <!-- [x](x.md) --> [b](b.md)", ["a.md", "b.md"]),
     ],
 )
 def test_links_in_html_comments_are_not_listed(tmp_path, capsys, text, targets):
