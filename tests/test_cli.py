@@ -28,3 +28,24 @@ def test_lists_a_link_with_a_title_by_its_target_only(tmp_path, capsys, title):
     assert capsys.readouterr().out == (
         f"{page}: https://a.example\n{page}: https://b.example\n{page}: docs/c.md\n"
     )
+
+
+@pytest.mark.parametrize(
+    ("text", "targets"),
+    [
+        (r"\[text](a.md)", []),
+        (r"\\[text](b.md)", ["b.md"]),
+        (r"\\\[text](a.md)", []),
+        (r"\\\\[text](b.md)", ["b.md"]),
+        (r"\[not a link](a.md) and \\[a link](b.md)", ["b.md"]),
+        (r"[a](a.md)\[b](b.md)\\[c](c.md)", ["a.md", "c.md"]),
+        (r"[a](a.md) ![b](b.png) \[c](c.md) [d](d.md)", ["a.md", "b.png", "d.md"]),
+    ],
+)
+def test_an_escaped_bracket_does_not_start_a_link(tmp_path, capsys, text, targets):
+    page = tmp_path / "page.md"
+    page.write_text(f"{text}\n", encoding="utf-8")
+
+    assert main([str(page)]) == 0
+
+    assert capsys.readouterr().out == "".join(f"{page}: {target}\n" for target in targets)
