@@ -10,6 +10,7 @@ This is the demo repo of [Agent Factory](https://github.com/eoin-james-factory-l
 
 ```sh
 uv run linkcheck README.md
+uv run linkcheck --version  # print the installed version
 ```
 
 ## Develop
