@@ -4,11 +4,13 @@ import argparse
 import re
 from pathlib import Path
 
-INLINE_LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
+# A link's optional title: "title", 'title' or (title); a backslash escapes a delimiter in it.
+TITLE = r""""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\)"""
+INLINE_LINK = re.compile(rf"\[[^\]]*\]\(([^)\s]+)(?:\s+(?:{TITLE})\s*)?\)")
 
 
 def find_links(text: str) -> list[str]:
-    """The targets of the inline links (`[text](target)`) in `text`, in order."""
+    """The targets of the inline links (`[text](target "title")`, title optional), in order."""
     return INLINE_LINK.findall(text)
 
 
