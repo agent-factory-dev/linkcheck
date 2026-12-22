@@ -2,6 +2,7 @@
 
 import argparse
 import re
+from importlib.metadata import version
 from pathlib import Path
 
 # A link's optional title: "title", 'title' or (title); a backslash escapes a delimiter in it.
@@ -24,6 +25,7 @@ def find_links(text: str) -> list[str]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="linkcheck", description=__doc__)
+    parser.add_argument("--version", action="version", version=f"%(prog)s {version('linkcheck')}")
     parser.add_argument("files", nargs="+", type=Path, help="markdown files to read")
     args = parser.parse_args(argv)
     for path in args.files:

@@ -1,3 +1,5 @@
+from importlib.metadata import version
+
 import pytest
 
 from linkcheck.cli import main
@@ -72,3 +74,21 @@ def test_links_in_html_comments_are_not_listed(tmp_path, capsys, text, targets):
     assert main([str(page)]) == 0
 
     assert capsys.readouterr().out == "".join(f"{page}: {target}\n" for target in targets)
+
+
+def test_version_prints_the_name_and_the_installed_version(capsys):
+    with pytest.raises(SystemExit) as stop:
+        main(["--version"])
+
+    assert stop.value.code == 0
+    assert capsys.readouterr().out == f"linkcheck {version('linkcheck')}\n"
+
+
+def test_no_arguments_is_a_usage_error(capsys):
+    with pytest.raises(SystemExit) as stop:
+        main([])
+
+    assert stop.value.code == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith("usage: linkcheck")
