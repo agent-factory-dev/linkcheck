@@ -373,15 +373,25 @@ def test_stops_quietly_when_the_reader_is_gone_before_a_short_output(tmp_path, o
     assert result.returncode == 1
 
 
-def test_output_still_arrives_when_only_the_reader_of_stderr_is_gone(tmp_path):
-    page = tmp_path / "page.md"
-    page.write_text("[a](a.md)\n", encoding="utf-8")
+@pytest.mark.parametrize(
+    "names",
+    [
+        ["one.md", "missing.md"],
+        ["missing.md", "one.md", "two.md"],
+        ["one.md", "missing.md", "two.md", "missing-too.md"],
+    ],
+)
+def test_all_links_are_listed_when_only_the_reader_of_stderr_is_gone(tmp_path, names):
+    (tmp_path / "one.md").write_text("[a](a.md)\n", encoding="utf-8")
+    (tmp_path / "two.md").write_text("[b](b.md)\n", encoding="utf-8")
+    lines = {"one.md": "one.md: a.md\n", "two.md": "two.md: b.md\n"}
     read_end, write_end = os.pipe()
     os.close(read_end)
 
     try:
         result = subprocess.run(
-            [LINKCHECK, page, tmp_path / "missing.md"],
+            [LINKCHECK, *names],
+            cwd=tmp_path,
             stdout=subprocess.PIPE,
             stderr=write_end,
             encoding="utf-8",
@@ -389,5 +399,5 @@ def test_output_still_arrives_when_only_the_reader_of_stderr_is_gone(tmp_path):
     finally:
         os.close(write_end)
 
-    assert result.stdout == f"{page}: a.md\n"
+    assert result.stdout == "".join(lines.get(name, "") for name in names)
     assert result.returncode == 1

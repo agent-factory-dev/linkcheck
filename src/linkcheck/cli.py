@@ -6,6 +6,7 @@ import re
 import sys
 from importlib.metadata import version
 from pathlib import Path
+from typing import TextIO
 
 # A link's optional title: "title", 'title' or (title); a backslash escapes a delimiter in it.
 TITLE = r""""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\)"""
@@ -67,16 +68,16 @@ def main(argv: list[str] | None = None) -> int:
         # `print`, not `sys.stdout.flush()`: `sys.stdout` is None when it is closed at the start.
         print(end="", flush=True)
     except BrokenPipeError:
-        # Only a stream whose reader is gone goes to devnull, so that its flush at exit cannot fail
-        # again. The pipe can be that of stderr alone; what is in stdout's buffer is still wanted.
-        for stream in (sys.stdout, sys.stderr):
-            try:
-                print(end="", file=stream, flush=True)
-            except BrokenPipeError:
-                with open(os.devnull, "wb") as devnull:
-                    os.dup2(devnull.fileno(), stream.fileno())
+        # The reader of stdout is gone; `print_links` handles a closed stderr itself.
+        send_to_devnull(sys.stdout)
         return 1
     return status
+
+
+def send_to_devnull(stream: TextIO) -> None:
+    """Drop what is written to a stream whose reader is gone, so its flush at exit cannot fail."""
+    with open(os.devnull, "wb") as devnull:
+        os.dup2(devnull.fileno(), stream.fileno())
 
 
 def print_links(args: argparse.Namespace) -> int:
@@ -92,7 +93,14 @@ def print_links(args: argparse.Namespace) -> int:
                 text = path.read_text(encoding="utf-8")
         except FileNotFoundError:
             # `name`, not `path`: Path normalizes, and the message shows the path as given.
-            print(f"linkcheck: {name}: no such file", file=sys.stderr)
+            try:
+                print(f"linkcheck: {name}: no such file", file=sys.stderr)
+            except BrokenPipeError:
+                # With stderr closed at the start, `sys.stderr` is None and `print` used stdout.
+                if sys.stderr is None:
+                    raise
+                # Only the messages have no reader; the links of the other files are still wanted.
+                send_to_devnull(sys.stderr)
             status = 1
             continue
         links = find_links(text)
