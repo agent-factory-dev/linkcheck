@@ -15,6 +15,7 @@ uv run linkcheck --offline README.md  # check files and headings only, make no w
 uv run linkcheck --timeout 30 README.md  # wait up to 30 seconds in each web request, not 10
 uv run linkcheck --ignore 'https://internal.example.com/*' README.md  # skip links that match
 uv run linkcheck - < README.md  # read standard input
+uv run linkcheck --format json README.md  # print the broken links as JSON
 uv run linkcheck --list README.md  # print every link, check none
 uv run linkcheck --count README.md  # print how many links it has
 uv run linkcheck --version  # print the installed version
@@ -39,6 +40,14 @@ In a pattern, `*` stands for any text, including none and including `/`. Every o
 Not checked are links with another scheme (`mailto:`), links that start with `/`, and the `#part` of web links.
 
 `-` reads markdown from standard input. Its links are looked up from the current folder and printed with `-` as the file name: `-:12: b.md: file not found`. It can stand among file names and is read in its turn: `linkcheck page.md -` checks `page.md` first, then standard input.
+
+`--format json` prints the broken links as JSON, for other programs to read. It is one list for all files, in the same order as the text lines, and `[]` when no link is broken:
+
+```json
+[{"file": "page.md", "line": 12, "link": "docs/missing.md", "reason": "file not found"}]
+```
+
+Each broken link has four keys: `file`, `line` (a number), `link` and `reason`, with the same values as in the text line. A file or folder to read that does not exist is not in the list: its message goes to standard error, as in text format. `--format text` is the default. `--format json` cannot be used together with `--list` or `--count`.
 
 `--list` prints every link and checks none, so it makes no web request: `page.md:12: docs/b.md`.
 

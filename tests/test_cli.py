@@ -1,4 +1,5 @@
 import io
+import json
 import os
 import string
 import subprocess
@@ -929,7 +930,7 @@ def test_stops_quietly_when_the_reader_closes_a_long_output(tmp_path):
     assert process.returncode == 1
 
 
-@pytest.mark.parametrize("options", [[], ["--list"], ["--count"]])
+@pytest.mark.parametrize("options", [[], ["--list"], ["--count"], ["--format", "json"]])
 def test_stops_quietly_when_the_reader_is_gone_before_a_short_output(tmp_path, options):
     page = tmp_path / "page.md"
     page.write_text("[a](a.md)\n", encoding="utf-8")
@@ -1501,3 +1502,130 @@ def test_help_describes_folders(capsys):
         "folders to read the .md and .markdown files in, "
         "also in subfolders except dot folders and node_modules; - reads standard input"
     ) in text
+
+
+def test_json_is_one_list_of_the_broken_links_of_all_files(folder, capsys):
+    (folder / "docs").mkdir()
+    (folder / "docs" / "a.md").write_text("# Title\n", encoding="utf-8")
+    first = "[ok](docs/a.md) [x](x.md)\n\n[title](docs/a.md#title) [y](docs/a.md#y)\n"
+    (folder / "first.md").write_text(first, encoding="utf-8")
+    second = "[x](x.md)\n[ok](first.md) [z](z.md?a=1&amp;b=2)\n"
+    (folder / "second.md").write_text(second, encoding="utf-8")
+
+    assert main(["--format", "json", "second.md", "./first.md"]) == 1
+
+    captured = capsys.readouterr()
+    # `==` on the parsed objects: each has these keys and no others, and `line` is a number.
+    assert json.loads(captured.out) == [
+        {"file": "second.md", "line": 1, "link": "x.md", "reason": "file not found"},
+        {"file": "second.md", "line": 2, "link": "z.md?a=1&b=2", "reason": "file not found"},
+        {"file": "first.md", "line": 1, "link": "x.md", "reason": "file not found"},
+        {"file": "first.md", "line": 3, "link": "docs/a.md#y", "reason": "heading not found"},
+    ]
+    assert captured.out.endswith("]\n")
+    assert captured.err == ""
+
+
+def test_json_has_the_same_values_as_the_text_lines(folder, stdin, monkeypatch, capsys):
+    monkeypatch.setattr("linkcheck.cli.web_problem", lambda address, timeout: "404")
+    write_pages(folder, "docs/b.md", "docs/a.md")
+    text = '[w](https://example.com/gone#part)\n[q](a"b.md) [u](\u00fc.md)\n'
+
+    stdin(text)
+    assert main(["docs", "-"]) == 1
+    lines = capsys.readouterr().out.splitlines()
+    stdin(text)
+    assert main(["--format", "json", "docs", "-"]) == 1
+    out = capsys.readouterr().out
+
+    links = json.loads(out)
+    assert [f"{x['file']}:{x['line']}: {x['link']}: {x['reason']}" for x in links] == lines
+    assert links == [
+        {"file": "docs/a.md", "line": 1, "link": "to-a.md", "reason": "file not found"},
+        {"file": "docs/b.md", "line": 1, "link": "to-b.md", "reason": "file not found"},
+        {"file": "-", "line": 1, "link": "https://example.com/gone#part", "reason": "404"},
+        {"file": "-", "line": 2, "link": 'a"b.md', "reason": "file not found"},
+        {"file": "-", "line": 2, "link": "\u00fc.md", "reason": "file not found"},
+    ]
+    # Other characters are escaped, so the output does not depend on the locale.
+    assert out.isascii()
+
+
+def test_json_without_a_broken_link_is_an_empty_list(folder, capsys):
+    (folder / "page.md").write_text("[a](page.md)\n", encoding="utf-8")
+
+    assert main(["--format", "json", "page.md"]) == 0
+
+    captured = capsys.readouterr()
+    assert captured.out == "[]\n"
+    assert captured.err == ""
+
+
+@pytest.mark.parametrize(
+    ("names", "status"),
+    [
+        (["good.md"], 0),
+        (["broken.md"], 1),
+        (["broken.md", "good.md"], 1),
+        (["missing.md"], 1),
+        (["missing.md", "good.md"], 1),
+    ],
+)
+def test_the_exit_code_is_the_same_for_json_and_text(folder, names, status):
+    (folder / "good.md").write_text("[a](good.md)\n", encoding="utf-8")
+    (folder / "broken.md").write_text("[a](a.md)\n", encoding="utf-8")
+
+    assert main(["--format", "text", *names]) == status
+    assert main(["--format", "json", *names]) == status
+
+
+def test_json_does_not_list_a_missing_input_file(folder, capsys):
+    (folder / "page.md").write_text("[a](a.md)\n", encoding="utf-8")
+
+    assert main(["--format", "json", "missing.md", "page.md"]) == 1
+
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == [
+        {"file": "page.md", "line": 1, "link": "a.md", "reason": "file not found"}
+    ]
+    assert captured.err == "linkcheck: missing.md: no such file\n"
+
+
+@pytest.mark.parametrize("option", ["--count", "--list"])
+def test_json_with_count_or_list_is_a_usage_error(folder, capsys, option):
+    (folder / "page.md").write_text("[a](a.md)\n", encoding="utf-8")
+
+    with pytest.raises(SystemExit) as stop:
+        main([option, "--format", "json", "page.md"])
+
+    assert stop.value.code == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert f"json not allowed with argument {option}" in captured.err
+
+
+@pytest.mark.parametrize(
+    ("options", "status", "out"),
+    [
+        ([], 1, "page.md:1: a.md: file not found\n"),
+        (["--list"], 0, "page.md:1: a.md\n"),
+        (["--count"], 0, "page.md: 1\n"),
+    ],
+)
+def test_text_is_the_default_format(folder, capsys, options, status, out):
+    (folder / "page.md").write_text("[a](a.md)\n", encoding="utf-8")
+
+    assert main([*options, "page.md"]) == status
+    without_format = capsys.readouterr().out
+    assert main([*options, "--format", "text", "page.md"]) == status
+
+    assert capsys.readouterr().out == without_format == out
+
+
+def test_help_describes_format(capsys):
+    with pytest.raises(SystemExit) as stop:
+        main(["--help"])
+
+    assert stop.value.code == 0
+    text = " ".join(capsys.readouterr().out.split())
+    assert "--format {text,json} how to print the broken links" in text

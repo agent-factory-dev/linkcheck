@@ -4,6 +4,7 @@ to no heading, and the web links that cannot be reached or answer with an error.
 in angle brackets (`<https://example.com>`) are all read."""
 
 import argparse
+import json
 import os
 import re
 import string
@@ -322,6 +323,13 @@ def main(argv: list[str] | None = None) -> int:
         "--count", action="store_true", help="print how many links each file has, not the links"
     )
     parser.add_argument(
+        "--format",
+        choices=["text", "json"],
+        default="text",
+        help="how to print the broken links: text is one line for each, json is one JSON list for "
+        "all files; json cannot be used with --list or --count (default: %(default)s)",
+    )
+    parser.add_argument(
         "--offline",
         action="store_true",
         help="make no web request: skip http and https links, still check files and headings",
@@ -350,6 +358,10 @@ def main(argv: list[str] | None = None) -> int:
         "in subfolders except dot folders and node_modules; - reads standard input",
     )
     args = parser.parse_args(argv)
+    if args.format == "json" and (args.list or args.count):
+        # The JSON is a list of broken links, and these two look for none.
+        option = "--list" if args.list else "--count"
+        parser.error(f"argument --format: json not allowed with argument {option}")
     try:
         status = print_links(args)
         # Flush here: when Python does it at exit, a closed pipe can no longer be caught.
@@ -393,6 +405,8 @@ def expand_folders(names: list[str]) -> Iterator[str]:
 def print_links(args: argparse.Namespace) -> int:
     """Print the broken links of each file, or all links or their number; return the exit code."""
     status = 0
+    # The broken links of all files, for `--format json`.
+    broken: list[dict[str, str | int]] = []
     # Many links can point to headings of one file: keep the anchors found at each real path.
     read_anchors_once = cache(read_anchors)
     # Request each web address once. The cache is made here, so that it ends with the run.
@@ -438,7 +452,13 @@ def print_links(args: argparse.Namespace) -> int:
                 print(f"{path}:{line}: {link}")
                 continue
             problem = page.find_problem(link, args.offline)
-            if problem is not None:
+            if problem is None:
+                continue
+            status = 1
+            if args.format == "json":
+                broken.append({"file": str(path), "line": line, "link": link, "reason": problem})
+            else:
                 print(f"{path}:{line}: {link}: {problem}")
-                status = 1
+    if args.format == "json":
+        print(json.dumps(broken))
     return status
