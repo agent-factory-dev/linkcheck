@@ -213,8 +213,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "files",
         nargs="+",
-        help="markdown files to read, and folders to read every .md and .markdown file in, with "
-        "their subfolders; - reads standard input",
+        help="markdown files to read, and folders to read the .md and .markdown files in, also "
+        "in subfolders except dot folders and node_modules; - reads standard input",
     )
     args = parser.parse_args(argv)
     try:

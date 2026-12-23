@@ -1015,4 +1015,7 @@ def test_help_describes_folders(capsys):
 
     assert stop.value.code == 0
     text = " ".join(capsys.readouterr().out.split())
-    assert "folders to read every .md and .markdown file in" in text
+    assert (
+        "folders to read the .md and .markdown files in, "
+        "also in subfolders except dot folders and node_modules; - reads standard input"
+    ) in text
