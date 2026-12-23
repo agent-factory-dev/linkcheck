@@ -378,6 +378,200 @@ def test_the_line_is_right_when_links_and_comments_span_lines(tmp_path, capsys, 
     assert capsys.readouterr().out == "".join(f"{page}:{link}\n" for link in links)
 
 
+@pytest.mark.parametrize(
+    "use",
+    [
+        "[text][guide]",
+        "[guide][]",
+        "[guide]",
+        "[text][GUIDE]",
+        "[Guide][]",
+        "[gUIDe]",
+        "![alt][guide]",
+        "![guide]",
+        # Spaces around the id do not count.
+        "[text][ guide ]",
+        "[ guide ][]",
+        "[ guide ]",
+        # The parentheses hold no address, so this is no inline link.
+        "[guide](not a link)",
+        # Brackets in the text.
+        r"[a \[b\] c][guide]",
+        "[a [b] c][guide]",
+    ],
+)
+@pytest.mark.parametrize("defined_first", [True, False])
+def test_a_reference_gives_the_address_of_its_definition(tmp_path, capsys, use, defined_first):
+    page = tmp_path / "page.md"
+    text = f"[guide]: b.md\n{use}\n" if defined_first else f"{use}\n\n[guide]: b.md\n"
+    page.write_text(text, encoding="utf-8")
+
+    assert main(["--list", str(page)]) == 0
+
+    assert capsys.readouterr().out == f"{page}:{2 if defined_first else 1}: b.md\n"
+
+
+@pytest.mark.parametrize(
+    ("use", "defined"),
+    [
+        ("[the  user\nguide]", "The User Guide"),
+        ("[text][the user   guide]", " the  user guide "),
+        # `casefold`, not `lower`.
+        ("[STRASSE]", "straße"),
+        (r"[a\]b]", r"a\]b"),
+    ],
+)
+def test_an_id_is_compared_without_case_and_extra_spaces(tmp_path, capsys, use, defined):
+    page = tmp_path / "page.md"
+    page.write_text(f"{use}\n\n[{defined}]: b.md\n", encoding="utf-8")
+
+    assert main(["--list", str(page)]) == 0
+
+    assert capsys.readouterr().out == f"{page}:1: b.md\n"
+
+
+def test_references_and_inline_links_come_in_text_order(tmp_path, capsys):
+    page = tmp_path / "page.md"
+    page.write_text(
+        "See [the guide][Guide], [a](a.md), [guide][] and [GUIDE]. This [word] is plain text.\n"
+        '\n[guide]: b.md "Title"\n',
+        encoding="utf-8",
+    )
+
+    assert main(["--list", str(page)]) == 0
+    targets = ["b.md", "a.md", "b.md", "b.md"]
+    assert capsys.readouterr().out == "".join(f"{page}:1: {target}\n" for target in targets)
+    assert main(["--count", str(page)]) == 0
+    assert capsys.readouterr().out == f"{page}: 4\n"
+
+
+def test_a_reference_has_the_line_of_its_use(tmp_path, capsys):
+    page = tmp_path / "page.md"
+    page.write_text(
+        "[b]: b.md\n[b]\n\n[a](a.md)\n[b][]\n[two\nlines][b] [c](c.md)\n", encoding="utf-8"
+    )
+
+    assert main(["--list", str(page)]) == 0
+
+    links = ["2: b.md", "4: a.md", "5: b.md", "7: b.md", "7: c.md"]
+    assert capsys.readouterr().out == "".join(f"{page}:{link}\n" for link in links)
+
+
+@pytest.mark.parametrize(
+    ("definition", "target"),
+    [
+        ('[id]: b.md "Title"', "b.md"),
+        ("[id]: b.md 'Title'", "b.md"),
+        ("[id]: b.md (Title)", "b.md"),
+        (r'[id]: b.md "a \"b\" [c]"  ', "b.md"),
+        ("[id]:b.md", "b.md"),
+        ("   [id]:   b.md", "b.md"),
+        (
+            "[id]: https://en.wikipedia.org/wiki/Python_(language)",
+            "https://en.wikipedia.org/wiki/Python_(language)",
+        ),
+        ('[id]: a_(b).md "Title"', "a_(b).md"),
+        ("[id]: a)b(.md", "a)b(.md"),
+        (r"[id]: my\_file.md", "my_file.md"),
+        ("[id]: https://example.com/?x=1&amp;y=2", "https://example.com/?x=1&y=2"),
+    ],
+)
+def test_a_definition_gives_its_address_only(tmp_path, capsys, definition, target):
+    page = tmp_path / "page.md"
+    page.write_text(f"[text][id]\n\n{definition}\n", encoding="utf-8")
+
+    assert main(["--list", str(page)]) == 0
+
+    assert capsys.readouterr().out == f"{page}:1: {target}\n"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # No definition.
+        "[text]",
+        "[text][id]",
+        "[text][]",
+        "- [ ] task",
+        # The text has a definition, but the id has none.
+        "[text][id]\n\n[text]: b.md",
+        # Footnotes.
+        "Text[^1]\n\n[^1]: text",
+        "Text[^1]\n\n[^1]: b.md",
+        # Escaped brackets.
+        "\\[id]\n\n[id]: b.md",
+        "\\[id][]\n\n[id]: b.md",
+        "[id\\]\n\n[id]: b.md",
+        # Definitions that no link uses.
+        "[id]: b.md",
+        "[id]: b.md\n[other]: b.md",
+        # Definitions and uses in comments.
+        "[id]\n\n<!-- [id]: b.md -->",
+        "[id]\n\n<!--\n[id]: b.md\n-->",
+        "<!-- [id] [text][id] -->\n\n[id]: b.md",
+        # Not definitions.
+        "[id]\n\n[id]: see b.md",
+        '[id]\n\n[id]: b.md "Title" more',
+        '[id]\n\n[id]: b.md "Title\nmore"',
+        "[id]\n\n    [id]: b.md",
+        "[id]\n\ntext [id]: b.md",
+        "[id]\n\n[id]:\nb.md",
+        "[id]\n\n[id]: <b.md>",
+        "[ ]\n\n[ ]: b.md",
+    ],
+)
+def test_what_is_no_reference_to_a_definition_gives_no_link(tmp_path, capsys, text):
+    page = tmp_path / "page.md"
+    page.write_text(f"{text}\n", encoding="utf-8")
+
+    assert main(["--list", str(page)]) == 0
+
+    assert capsys.readouterr().out == ""
+
+
+def test_the_first_definition_of_an_id_wins(tmp_path, capsys):
+    page = tmp_path / "page.md"
+    page.write_text("[id]: first.md\n[ID]: second.md\n\n[text][id]\n", encoding="utf-8")
+
+    assert main(["--list", str(page)]) == 0
+
+    assert capsys.readouterr().out == f"{page}:4: first.md\n"
+
+
+@pytest.mark.parametrize(
+    ("text", "targets"),
+    [
+        ("[id](a.md)", ["a.md"]),
+        ("![id](a.png) [id]", ["a.png", "b.md"]),
+        # The brackets before an inline link are plain text.
+        ("[id][x](a.md)", ["a.md"]),
+        ("[text][id](a.md)", ["a.md"]),
+        ("[text][id][x](a.md)", ["b.md", "a.md"]),
+        ("[id][][x](a.md)", ["b.md", "a.md"]),
+        ('[x](a.md "[id]") [id]', ["a.md", "b.md"]),
+        # Inline links are still found in a line that is a definition.
+        ('[other]: c.md "[x](a.md) [id]"', ["a.md"]),
+        # A footnote is no definition, so its text can have links.
+        ("[^1]: [id]", ["b.md"]),
+    ],
+)
+def test_inline_links_are_the_same_next_to_references(tmp_path, capsys, text, targets):
+    page = tmp_path / "page.md"
+    page.write_text(f"{text}\n\n[id]: b.md\n", encoding="utf-8")
+
+    assert main(["--list", str(page)]) == 0
+
+    assert capsys.readouterr().out == "".join(f"{page}:1: {target}\n" for target in targets)
+
+
+def test_help_describes_reference_style_links(capsys):
+    with pytest.raises(SystemExit) as stop:
+        main(["--help"])
+
+    assert stop.value.code == 0
+    assert "reference-style links" in " ".join(capsys.readouterr().out.split())
+
+
 def test_count_prints_the_number_of_links(tmp_path, capsys):
     page = tmp_path / "page.md"
     page.write_text("[a](a.md) [b](b.md)\n[c](c.md)\n", encoding="utf-8")
@@ -510,6 +704,14 @@ def test_a_link_of_standard_input_is_printed_with_its_line(stdin, capsys, line_e
     assert main(["--list", "-"]) == 0
 
     assert capsys.readouterr().out == "-:12: b.md\n"
+
+
+def test_a_definition_in_standard_input_can_end_in_a_windows_line_break(stdin, capsys):
+    stdin('[a] [b]\r\n\r\n[a]: a.md\r\n[b]: b.md "Title"\r\n')
+
+    assert main(["--list", "-"]) == 0
+
+    assert capsys.readouterr().out == "-:1: a.md\n-:1: b.md\n"
 
 
 def test_standard_input_is_read_as_utf_8(stdin, capsys):
@@ -646,6 +848,18 @@ def test_only_broken_links_are_reported_each_time_they_appear(folder, capsys):
         "page.md:1: x.md: file not found\n"
         "page.md:1: y.md: file not found\n"
         "page.md:2: x.md: file not found\n"
+    )
+
+
+def test_a_broken_reference_is_reported_for_each_use(folder, capsys):
+    (folder / "b.md").write_text("", encoding="utf-8")
+    text = "[b] [text][x]\n[x]\n\n[b]: b.md\n[x]: x.md\n"
+    (folder / "page.md").write_text(text, encoding="utf-8")
+
+    assert main(["page.md"]) == 1
+
+    assert capsys.readouterr().out == (
+        "page.md:1: x.md: file not found\npage.md:2: x.md: file not found\n"
     )
 
 

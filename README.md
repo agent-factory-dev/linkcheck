@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/eoin-james-factory-lab/linkcheck/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/eoin-james-factory-lab/linkcheck/actions/workflows/ci.yml)
 
-A small Python command that checks the links in markdown files. It looks up the file or folder that each relative inline link points to, and the heading if the link names one, requests each web link, and prints the links that are broken.
+A small Python command that checks the links in markdown files. It looks up the file or folder that each relative link points to, and the heading if the link names one, requests each web link, and prints the links that are broken. It reads inline links and reference-style links: `[text][id]`, `[id][]` or `[id]`, with a line `[id]: address` elsewhere in the file.
 
 This is the demo repo of [Agent Factory](https://github.com/eoin-james-factory-lab/agent-factory), which works on it through pull requests.
 
@@ -20,7 +20,7 @@ uv run linkcheck --version  # print the installed version
 
 Files and folders can be mixed, and are read in the order given. In a folder, every file whose name ends in `.md` or `.markdown` (lower case) is read, at any depth and sorted by path, and is shown with the folder in front: `docs/guide/a.md`. Subfolders whose name starts with a dot, subfolders named `node_modules` and symlinks to folders are skipped, but a folder that is itself named on the command line is always read: `linkcheck .github`. A file that is reached more than once, such as by its own name and in a folder, is read once, at its first place. A folder without markdown files prints nothing.
 
-A link to a file or folder that does not exist gets one line, with the address that the markdown stands for (`&amp;` is read as `&`): `page.md:12: docs/missing.md: file not found`. The number is the link's line, counted from 1; when a link spans lines, it is the line on which the address starts. Links are looked up from the folder of the markdown file. A `#heading` or `?query` at the end is left out of the lookup of the file, and percent escapes are decoded: `docs/my%20file.md` is the file `docs/my file.md`.
+A link to a file or folder that does not exist gets one line, with the address that the markdown stands for (`&amp;` is read as `&`): `page.md:12: docs/missing.md: file not found`. The number is the link's line, counted from 1; when a link spans lines, it is the line on which the address starts. A reference-style link is reported where it is used, once for each use, with the line on which its id starts there. Links are looked up from the folder of the markdown file. A `#heading` or `?query` at the end is left out of the lookup of the file, and percent escapes are decoded: `docs/my%20file.md` is the file `docs/my file.md`.
 
 Links to headings are checked too, in the page itself (`#install-it`) and in other markdown files (`other.md#install-it`; the name ends in `.md` or `.markdown`). A link to a heading that does not exist gets one line: `page.md:12: other.md#missing: heading not found`. Anchors are made as on GitHub: `## Install it` is `#install-it`, and the second of two `## Usage` is `#usage-1`. The `id` or `name` of an HTML tag, as in `<a id="setup"></a>`, is a valid target too, and `#top` always passes. The `#part` of a link to any other file is not checked.
 
