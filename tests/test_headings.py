@@ -39,7 +39,11 @@ def found(folder, check):
         (folder / "other.md").write_text(text, encoding="utf-8")
         _, output = check("".join(f"[a](other.md#{anchor})\n" for anchor in anchors))
         lines = output.splitlines()
-        return [a for a in anchors if f"page.md: other.md#{a}: heading not found" not in lines]
+        return [
+            anchor
+            for line, anchor in enumerate(anchors, start=1)
+            if f"page.md:{line}: other.md#{anchor}: heading not found" not in lines
+        ]
 
     return run
 
@@ -51,7 +55,7 @@ def found(folder, check):
 def test_a_link_to_a_missing_heading_of_the_page_is_reported(check, name):
     text = "# Title\n\n[a](#missing) [b](#title)\n"
 
-    assert check(text, name) == (1, f"{name}: #missing: heading not found\n")
+    assert check(text, name) == (1, f"{name}:3: #missing: heading not found\n")
 
 
 def test_a_link_to_a_missing_heading_of_another_file_is_reported(folder, check):
@@ -60,12 +64,13 @@ def test_a_link_to_a_missing_heading_of_another_file_is_reported(folder, check):
     # `#page` is a heading here, but not in other.md.
     assert check("# Page\n\n[a](other.md#missing) [b](other.md#title) [c](other.md#page)\n") == (
         1,
-        "page.md: other.md#missing: heading not found\npage.md: other.md#page: heading not found\n",
+        "page.md:3: other.md#missing: heading not found\n"
+        "page.md:3: other.md#page: heading not found\n",
     )
 
 
 def test_only_the_missing_file_is_reported_when_the_file_does_not_exist(check):
-    assert check("[a](other.md#missing)\n") == (1, "page.md: other.md#missing: file not found\n")
+    assert check("[a](other.md#missing)\n") == (1, "page.md:1: other.md#missing: file not found\n")
 
 
 def test_the_other_file_is_found_from_the_folder_of_the_page(folder, check):
@@ -75,7 +80,7 @@ def test_the_other_file_is_found_from_the_folder_of_the_page(folder, check):
 
     assert check("[a](my%20file.md#title) [b](my%20file.md?q#other)\n", "docs/page.md") == (
         1,
-        "docs/page.md: my%20file.md?q#other: heading not found\n",
+        "docs/page.md:1: my%20file.md?q#other: heading not found\n",
     )
 
 
@@ -83,9 +88,9 @@ def test_headings_are_checked_offline_but_not_with_list_or_count(folder, capsys)
     (folder / "page.md").write_text("[a](#missing)\n", encoding="utf-8")
 
     assert main(["--offline", "page.md"]) == 1
-    assert capsys.readouterr().out == "page.md: #missing: heading not found\n"
+    assert capsys.readouterr().out == "page.md:1: #missing: heading not found\n"
     assert main(["--list", "page.md"]) == 0
-    assert capsys.readouterr().out == "page.md: #missing\n"
+    assert capsys.readouterr().out == "page.md:1: #missing\n"
     assert main(["--count", "page.md"]) == 0
     assert capsys.readouterr().out == "page.md: 1\n"
 
@@ -97,7 +102,7 @@ def test_the_headings_of_one_page_are_not_used_for_the_next(folder, capsys):
     assert main(["one.md", "two.md"]) == 1
 
     assert capsys.readouterr().out == (
-        "one.md: #two: heading not found\ntwo.md: #one: heading not found\n"
+        "one.md:3: #two: heading not found\ntwo.md:3: #one: heading not found\n"
     )
 
 
@@ -118,7 +123,7 @@ def test_a_linked_file_is_parsed_once_however_links_spell_its_path(folder, capsy
 
     assert main(["page.md", "docs/b.md"]) == 1
 
-    assert capsys.readouterr().out == "page.md: docs/../docs/a.md#no: heading not found\n"
+    assert capsys.readouterr().out == "page.md:1: docs/../docs/a.md#no: heading not found\n"
     assert parsed == ["# Title\n"]
 
 
@@ -140,7 +145,7 @@ def test_links_to_headings_of_another_file_pass(folder, check, other):
     links = [f"[a]({other}#{part})" for part in ("install-it", "whats-new", "usage", "usage-1")]
 
     assert check(" ".join(links)) == (0, "")
-    assert check(f"[a]({other}#usage-2)") == (1, f"page.md: {other}#usage-2: heading not found\n")
+    assert check(f"[a]({other}#usage-2)") == (1, f"page.md:1: {other}#usage-2: heading not found\n")
 
 
 @pytest.mark.parametrize("part", ["", "top"])
@@ -163,7 +168,7 @@ def test_a_linked_file_that_is_not_utf_8_is_not_checked(folder, check):
 
     assert check("[a](other.md#missing) [b](#missing)\n") == (
         1,
-        "page.md: #missing: heading not found\n",
+        "page.md:1: #missing: heading not found\n",
     )
 
 
@@ -263,7 +268,7 @@ def test_a_line_that_is_a_heading(found, text):
 def test_lines_of_standard_input_can_end_as_on_windows(check):
     text = "One\n---\n\n## Two ##\n\n```\n# Three\n```\n[a](#one) [b](#two) [c](#three)\n"
 
-    assert check(text.replace("\n", "\r\n"), "-") == (1, "-: #three: heading not found\n")
+    assert check(text.replace("\n", "\r\n"), "-") == (1, "-:9: #three: heading not found\n")
 
 
 @pytest.mark.parametrize(

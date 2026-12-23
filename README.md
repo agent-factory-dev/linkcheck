@@ -17,19 +17,19 @@ uv run linkcheck --count README.md  # print how many links it has
 uv run linkcheck --version  # print the installed version
 ```
 
-A link to a file or folder that does not exist gets one line, with the address that the markdown stands for (`&amp;` is read as `&`): `page.md: docs/missing.md: file not found`. Links are looked up from the folder of the markdown file. A `#heading` or `?query` at the end is left out of the lookup of the file, and percent escapes are decoded: `docs/my%20file.md` is the file `docs/my file.md`.
+A link to a file or folder that does not exist gets one line, with the address that the markdown stands for (`&amp;` is read as `&`): `page.md:12: docs/missing.md: file not found`. The number is the link's line, counted from 1; when a link spans lines, it is the line on which the address starts. Links are looked up from the folder of the markdown file. A `#heading` or `?query` at the end is left out of the lookup of the file, and percent escapes are decoded: `docs/my%20file.md` is the file `docs/my file.md`.
 
-Links to headings are checked too, in the page itself (`#install-it`) and in other markdown files (`other.md#install-it`; the name ends in `.md` or `.markdown`). A link to a heading that does not exist gets one line: `page.md: other.md#missing: heading not found`. Anchors are made as on GitHub: `## Install it` is `#install-it`, and the second of two `## Usage` is `#usage-1`. The `id` or `name` of an HTML tag, as in `<a id="setup"></a>`, is a valid target too, and `#top` always passes. The `#part` of a link to any other file is not checked.
+Links to headings are checked too, in the page itself (`#install-it`) and in other markdown files (`other.md#install-it`; the name ends in `.md` or `.markdown`). A link to a heading that does not exist gets one line: `page.md:12: other.md#missing: heading not found`. Anchors are made as on GitHub: `## Install it` is `#install-it`, and the second of two `## Usage` is `#usage-1`. The `id` or `name` of an HTML tag, as in `<a id="setup"></a>`, is a valid target too, and `#top` always passes. The `#part` of a link to any other file is not checked.
 
-A web link (`http:` or `https:`) is checked by requesting it. It is broken when the final answer, after any redirects, has status 400 or higher, and the status is printed: `page.md: https://example.com/gone: 404`. It is also broken when there is no usable answer, such as for an unknown host, a bad certificate, a malformed address or no answer within 10 seconds; then a short reason is printed: `page.md: https://example.com/slow: timed out`. The request is a `HEAD`, followed by a `GET` if the server does not support `HEAD` (status 405 or 501).
+A web link (`http:` or `https:`) is checked by requesting it. It is broken when the final answer, after any redirects, has status 400 or higher, and the status is printed: `page.md:12: https://example.com/gone: 404`. It is also broken when there is no usable answer, such as for an unknown host, a bad certificate, a malformed address or no answer within 10 seconds; then a short reason is printed: `page.md:12: https://example.com/slow: timed out`. The request is a `HEAD`, followed by a `GET` if the server does not support `HEAD` (status 405 or 501).
 
 `--offline` makes no web request: web links are skipped without a message, and the links to files and headings are still checked.
 
 Not checked are links with another scheme (`mailto:`), links that start with `/`, and the `#part` of web links.
 
-`-` reads markdown from standard input. Its links are looked up from the current folder and printed with `-` as the file name: `-: b.md: file not found`. It can stand among file names and is read in its turn: `linkcheck page.md -` checks `page.md` first, then standard input.
+`-` reads markdown from standard input. Its links are looked up from the current folder and printed with `-` as the file name: `-:12: b.md: file not found`. It can stand among file names and is read in its turn: `linkcheck page.md -` checks `page.md` first, then standard input.
 
-`--list` prints every link and checks none, so it makes no web request: `page.md: b.md`.
+`--list` prints every link and checks none, so it makes no web request: `page.md:12: docs/b.md`.
 
 `--count` prints the number of links in place of the links and checks none: `page.md: 3`. Each file that is read gets one line, in the order given; a file without links is listed as `page.md: 0`. It cannot be used together with `--list`.
 

@@ -82,7 +82,7 @@ def test_a_link_answered_with_an_error_is_reported_with_the_status(web, check, s
 
     assert check("[a](https://example.com/gone)\n") == (
         1,
-        f"page.md: https://example.com/gone: {status}\n",
+        f"page.md:1: https://example.com/gone: {status}\n",
     )
 
 
@@ -110,7 +110,7 @@ def test_a_link_without_a_usable_answer_is_reported_with_a_reason(web, check, er
 
     assert check(f"[a]({PAGE}) [b](b.md)\n") == (
         1,
-        f"page.md: {PAGE}: {reason}\npage.md: b.md: file not found\n",
+        f"page.md:1: {PAGE}: {reason}\npage.md:1: b.md: file not found\n",
     )
 
 
@@ -131,8 +131,8 @@ def test_a_malformed_address_is_reported_with_a_reason(check, address):
     status, out = check(f"[a]({address})\n")
 
     assert status == 1
-    assert out.startswith(f"page.md: {address}: ")
-    assert out.removeprefix(f"page.md: {address}: ").strip()
+    assert out.startswith(f"page.md:1: {address}: ")
+    assert out.removeprefix(f"page.md:1: {address}: ").strip()
     assert out.count("\n") == 1
 
 
@@ -155,7 +155,10 @@ def test_a_redirect_that_ends_in_200_prints_nothing(web, check, status):
 def test_a_redirect_that_ends_in_404_is_reported_with_the_address_of_the_link(web, check):
     web.answers = {"https://example.com/old": (301, "/gone"), "https://example.com/gone": 404}
 
-    assert check("[a](https://example.com/old)\n") == (1, "page.md: https://example.com/old: 404\n")
+    assert check("[a](https://example.com/old)\n") == (
+        1,
+        "page.md:1: https://example.com/old: 404\n",
+    )
 
 
 @pytest.mark.parametrize(
@@ -172,12 +175,12 @@ def test_a_redirect_that_ends_in_404_is_reported_with_the_address_of_the_link(we
 def test_a_redirect_that_cannot_be_followed_is_reported(web, check, location, reason):
     web.answers = {PAGE: (302, location)}
 
-    assert check(f"[a]({PAGE})\n") == (1, f"page.md: {PAGE}: {reason}\n")
+    assert check(f"[a]({PAGE})\n") == (1, f"page.md:1: {PAGE}: {reason}\n")
 
 
 @pytest.mark.parametrize("head", [405, 501])
 @pytest.mark.parametrize(
-    ("get", "expected"), [(200, (0, "")), (404, (1, f"page.md: {PAGE}: 404\n"))]
+    ("get", "expected"), [(200, (0, "")), (404, (1, f"page.md:1: {PAGE}: 404\n"))]
 )
 def test_a_get_decides_when_head_is_not_supported(web, check, head, get, expected):
     web.answers = {PAGE: {"HEAD": head, "GET": get}}
@@ -221,7 +224,7 @@ def test_an_address_is_encoded_for_the_request_and_printed_as_written(web, check
     web.answers = {"https://example.com/caf%C3%A9%20a?q=%C3%BC&r=[1]": 404}
     address = "https://example.com/café%20a?q=ü&r=[1]"
 
-    assert check(f"[a]({address})\n") == (1, f"page.md: {address}: 404\n")
+    assert check(f"[a]({address})\n") == (1, f"page.md:1: {address}: 404\n")
 
 
 def test_broken_web_links_and_files_are_printed_in_the_order_of_the_page(web, check):
@@ -231,10 +234,10 @@ def test_broken_web_links_and_files_are_printed_in_the_order_of_the_page(web, ch
         f"[a](a.md) [1](https://example.com/1) [b](b.md) [2](https://example.com/2) [p]({PAGE})\n"
     ) == (
         1,
-        "page.md: a.md: file not found\n"
-        "page.md: https://example.com/1: 404\n"
-        "page.md: b.md: file not found\n"
-        f"page.md: {PAGE}: 500\n",
+        "page.md:1: a.md: file not found\n"
+        "page.md:1: https://example.com/1: 404\n"
+        "page.md:1: b.md: file not found\n"
+        f"page.md:1: {PAGE}: 500\n",
     )
 
 
@@ -244,7 +247,7 @@ def test_web_links_of_standard_input_are_checked(web, monkeypatch, capsys):
 
     assert main(["-"]) == 1
 
-    assert capsys.readouterr().out == f"-: {PAGE}: 404\n"
+    assert capsys.readouterr().out == f"-:1: {PAGE}: 404\n"
 
 
 # In the tests below `web` has no answers, so any request fails the test.
@@ -254,13 +257,13 @@ def test_web_links_of_standard_input_are_checked(web, monkeypatch, capsys):
 def test_offline_skips_web_links_and_still_checks_files(web, check, address):
     text = f"[a]({address}) [b](missing.md)\n"
 
-    assert check(text, "--offline") == (1, "page.md: missing.md: file not found\n")
+    assert check(text, "--offline") == (1, "page.md:1: missing.md: file not found\n")
     assert check(f"[a]({address})\n", "--offline") == (0, "")
     assert web.sent == []
 
 
 @pytest.mark.parametrize(
-    ("option", "expected"), [("--count", "page.md: 1\n"), ("--list", f"page.md: {PAGE}\n")]
+    ("option", "expected"), [("--count", "page.md: 1\n"), ("--list", f"page.md:1: {PAGE}\n")]
 )
 def test_count_and_list_send_no_request(web, check, option, expected):
     assert check(f"[a]({PAGE})\n", option) == (0, expected)
