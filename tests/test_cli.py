@@ -1173,6 +1173,117 @@ def test_help_describes_the_check_and_list(capsys):
     assert "print every link and check none" in text
 
 
+@pytest.fixture
+def no_web_check(monkeypatch):
+    """Make the check of a web link fail the test."""
+
+    def fail(link):
+        pytest.fail(f"{link} was checked")
+
+    monkeypatch.setattr("linkcheck.cli.web_problem", fail)
+
+
+def test_an_ignored_link_is_not_checked_and_other_links_are(folder, no_web_check, capsys):
+    text = "[a](https://internal.example.com/wiki/a) [b](b.md)\n"
+    (folder / "page.md").write_text(text, encoding="utf-8")
+
+    assert main(["--ignore", "https://internal.example.com/*", "page.md"]) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == "page.md:1: b.md: file not found\n"
+    assert captured.err == ""
+
+
+def test_a_link_that_matches_any_of_the_ignore_patterns_is_skipped(folder, capsys):
+    (folder / "page.md").write_text("[a](docs/a.md) [b](b.md) [c](c.md)\n", encoding="utf-8")
+
+    assert main(["--ignore", "docs/*", "--ignore", "b.md", "page.md"]) == 1
+
+    assert capsys.readouterr().out == "page.md:1: c.md: file not found\n"
+
+
+def test_ignored_broken_links_do_not_affect_the_exit_code(folder, capsys):
+    (folder / "page.md").write_text("[a](docs/a.md) [b](docs/b.md)\n", encoding="utf-8")
+
+    assert main(["page.md"]) == 1
+    assert capsys.readouterr().out == (
+        "page.md:1: docs/a.md: file not found\npage.md:1: docs/b.md: file not found\n"
+    )
+
+    assert main(["--ignore", "docs/*", "page.md"]) == 0
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize(
+    ("pattern", "target", "ignored"),
+    [
+        # The whole address, with the `#...` part.
+        ("docs/a.md", "docs/a.md", True),
+        ("docs", "docs/a.md", False),
+        ("a.md", "docs/a.md", False),
+        ("a.md", "a.md#part", False),
+        ("a.md#*", "a.md#part", True),
+        # `*` is any text, also none and with `/` in it.
+        ("docs/*", "docs/a/b.md", True),
+        ("docs/*", "docs/", True),
+        ("docs/*", "other/docs/a.md", False),
+        ("*/a.md", "docs/more/a.md", True),
+        ("*/a.md", "a.md", False),
+        ("docs/*/a*.md", "docs/x/y/a.md", True),
+        ("docs/*/a*.md", "docs/a.md", False),
+        ("*", "docs/a.md", True),
+        # Every other character is itself.
+        ("a.md?x=*", "a.md?x=1", True),
+        ("a?.md", "ab.md", False),
+        ("a[bc].md", "a[bc].md", True),
+        ("a[bc].md", "ab.md", False),
+        ("a.md", "a-md", False),
+        ("Docs/*", "docs/a.md", False),
+        # The address as it is written, not the path that it stands for.
+        ("my%20file.md", "my%20file.md", True),
+        ("my file.md", "my%20file.md", False),
+    ],
+)
+def test_an_ignore_pattern_matches_the_whole_address(folder, capsys, pattern, target, ignored):
+    (folder / "page.md").write_text(f"[a]({target})\n", encoding="utf-8")
+
+    # `--list` prints each link that is not ignored, whether it is broken or not.
+    assert main(["--list", "--ignore", pattern, "page.md"]) == 0
+
+    assert capsys.readouterr().out == ("" if ignored else f"page.md:1: {target}\n")
+
+
+def test_count_is_the_same_with_ignore(folder, capsys):
+    (folder / "page.md").write_text("[a](docs/a.md) [b](b.md)\n", encoding="utf-8")
+
+    assert main(["--count", "page.md"]) == 0
+    without_ignore = capsys.readouterr().out
+    assert main(["--count", "--ignore", "docs/*", "page.md"]) == 0
+
+    assert capsys.readouterr().out == without_ignore == "page.md: 2\n"
+
+
+def test_ignore_does_not_apply_to_the_files_to_read(folder, capsys):
+    (folder / "page.md").write_text("[a](a.md)\n", encoding="utf-8")
+
+    assert main(["--ignore", "*", "page.md", "missing.md"]) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "linkcheck: missing.md: no such file\n"
+
+
+def test_help_describes_ignore(capsys):
+    with pytest.raises(SystemExit) as stop:
+        main(["--help"])
+
+    assert stop.value.code == 0
+    text = " ".join(capsys.readouterr().out.split())
+    assert "--ignore PATTERN skip links whose whole address matches the pattern" in text
+    assert "* stands for any text" in text
+    assert "can be repeated" in text
+
+
 def write_pages(folder, *names):
     """Write files with one link each, to an address made from the name of the file."""
     for name in names:
