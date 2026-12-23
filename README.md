@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/eoin-james-factory-lab/linkcheck/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/eoin-james-factory-lab/linkcheck/actions/workflows/ci.yml)
 
-A small Python command that checks the links in markdown files. It looks up the file or folder that each relative inline link points to and prints the links that are broken.
+A small Python command that checks the links in markdown files. It looks up the file or folder that each relative inline link points to, requests each web link, and prints the links that are broken.
 
 This is the demo repo of [Agent Factory](https://github.com/eoin-james-factory-lab/agent-factory), which works on it through pull requests.
 
@@ -10,6 +10,7 @@ This is the demo repo of [Agent Factory](https://github.com/eoin-james-factory-l
 
 ```sh
 uv run linkcheck README.md  # print the broken links
+uv run linkcheck --offline README.md  # check the files only, make no web request
 uv run linkcheck - < README.md  # read standard input
 uv run linkcheck --list README.md  # print every link, check none
 uv run linkcheck --count README.md  # print how many links it has
@@ -18,11 +19,15 @@ uv run linkcheck --version  # print the installed version
 
 A link to a file or folder that does not exist gets one line, with its address as it is written in the markdown: `page.md: docs/missing.md: file not found`. Links are looked up from the folder of the markdown file. A `#heading` or `?query` at the end is left out of the lookup, and percent escapes are decoded: `docs/my%20file.md` is the file `docs/my file.md`.
 
-Not checked are links with a scheme (`https:`, `mailto:`), links that start with `/`, and whether a `#heading` exists.
+A web link (`http:` or `https:`) is checked by requesting it. It is broken when the final answer, after any redirects, has status 400 or higher, and the status is printed: `page.md: https://example.com/gone: 404`. It is also broken when there is no usable answer, such as for an unknown host, a bad certificate, a malformed address or no answer within 10 seconds; then a short reason is printed: `page.md: https://example.com/slow: timed out`. The request is a `HEAD`, followed by a `GET` if the server does not support `HEAD` (status 405 or 501).
+
+`--offline` makes no web request: web links are skipped without a message, and the links to files are still checked.
+
+Not checked are links with another scheme (`mailto:`), links that start with `/`, and whether a `#heading` exists.
 
 `-` reads markdown from standard input. Its links are looked up from the current folder and printed with `-` as the file name: `-: b.md: file not found`. It can stand among file names and is read in its turn: `linkcheck page.md -` checks `page.md` first, then standard input.
 
-`--list` prints every link and checks none: `page.md: b.md`.
+`--list` prints every link and checks none, so it makes no web request: `page.md: b.md`.
 
 `--count` prints the number of links in place of the links and checks none: `page.md: 3`. Each file that is read gets one line, in the order given; a file without links is listed as `page.md: 0`. It cannot be used together with `--list`.
 
