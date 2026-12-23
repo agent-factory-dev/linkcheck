@@ -1,5 +1,6 @@
 import io
 import os
+import string
 import subprocess
 import sys
 from importlib.metadata import version
@@ -98,6 +99,42 @@ def test_an_escaped_bracket_does_not_end_the_link_text(tmp_path, capsys, text, t
 @pytest.mark.parametrize(
     ("text", "targets"),
     [
+        (r"[a](my\_file.md)", ["my_file.md"]),
+        (r"[a](b\(c\).md)", ["b(c).md"]),
+        (r'[a](b\(c\).md "T\"t") [d](d.md)', ["b(c).md", "d.md"]),
+        # Before any other character a backslash is a part of the address.
+        (r"[a](docs\guide.md)", [r"docs\guide.md"]),
+        # Read once, from left to right: the backslash that is kept escapes nothing.
+        (r"[a](a\\b.md)", [r"a\b.md"]),
+        (r"[a](a\\\_b.md)", [r"a\_b.md"]),
+        # An escaped `)` does not close the link; one after an escaped backslash does.
+        (r"[a](b\)", []),
+        (r"[a](b\) [c](c.md)", ["c.md"]),
+        (r"[a](b\\) [c](c.md)", ["b\\", "c.md"]),
+    ],
+)
+def test_a_backslash_escapes_punctuation_in_the_address(tmp_path, capsys, text, targets):
+    page = tmp_path / "page.md"
+    page.write_text(f"{text}\n", encoding="utf-8")
+
+    assert main([str(page)]) == 0
+
+    assert capsys.readouterr().out == "".join(f"{page}: {target}\n" for target in targets)
+
+
+@pytest.mark.parametrize("mark", string.punctuation)
+def test_each_punctuation_mark_can_be_escaped_in_the_address(tmp_path, capsys, mark):
+    page = tmp_path / "page.md"
+    page.write_text(f"[a](a\\{mark}b.md)\n", encoding="utf-8")
+
+    assert main([str(page)]) == 0
+
+    assert capsys.readouterr().out == f"{page}: a{mark}b.md\n"
+
+
+@pytest.mark.parametrize(
+    ("text", "targets"),
+    [
         ("[one](1.md) <!-- [old](old.md) --> [two](2.md)", ["1.md", "2.md"]),
         ("[one](1.md)\n<!--\n[old](old.md)\n[older](older.md)\n-->\n[two](2.md)", ["1.md", "2.md"]),
         (
@@ -140,6 +177,8 @@ def test_links_in_html_comments_are_not_listed(tmp_path, capsys, text, targets):
         ),
         ('[x](x.md "<!--") [y](y.md "-->")', ["x.md", "y.md"]),
         ('[x](x.md "<!--")\n[a](a.md)\n<!-- note -->', ["x.md", "a.md"]),
+        # The escaped `)` does not end the address, so the title is still a title.
+        (r'[x](x\).md "<!--") [a](a.md) <!-- c -->', ["x).md", "a.md"]),
         # Real comments in the link itself, before and after its title.
         ('[x <!-- ] --> y](x.md "<!--") [a](a.md) <!-- c -->', ["x.md", "a.md"]),
         ('[x](<!-- c --> x.md <!-- c --> "<!--" <!-- c -->) [a](a.md)', ["x.md", "a.md"]),
