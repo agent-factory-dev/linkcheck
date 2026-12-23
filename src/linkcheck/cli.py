@@ -126,11 +126,14 @@ def linked_path(link: str, folder: Path) -> str | None:
     return os.path.join(folder, f"./{path}") if path else None
 
 
-def read_anchors(path: str) -> set[str] | None:
-    """The anchors in a file, or None when it is not a markdown file that can be read."""
+def is_markdown(path: str) -> bool:
+    """Whether a path is a file with the name of a markdown file."""
     # A folder can have such a name too.
-    if not path.lower().endswith((".md", ".markdown")) or not os.path.isfile(path):
-        return None
+    return path.lower().endswith((".md", ".markdown")) and os.path.isfile(path)
+
+
+def read_anchors(path: str) -> set[str] | None:
+    """The anchors in a markdown file, or None when it cannot be read."""
     try:
         return find_anchors(Path(path).read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError):
@@ -166,7 +169,13 @@ class Page:
         # Browsers go to the top of the page for these.
         if part in ("", "top"):
             return None
-        anchors = self.anchors if path is None else self.read_anchors(path)
+        if path is None:
+            anchors = self.anchors
+        elif is_markdown(path):
+            # The real path: `a.md`, `./a.md` and `../docs/a.md` can be the same file.
+            anchors = self.read_anchors(os.path.realpath(path))
+        else:
+            return None
         return None if anchors is None or part in anchors else "heading not found"
 
 
@@ -181,7 +190,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--offline",
         action="store_true",
-        help="make no web request: skip http and https links and check only the files",
+        help="make no web request: skip http and https links, still check files and headings",
     )
     parser.add_argument("files", nargs="+", help="markdown files to read; - reads standard input")
     args = parser.parse_args(argv)
@@ -206,7 +215,7 @@ def send_to_devnull(stream: TextIO) -> None:
 def print_links(args: argparse.Namespace) -> int:
     """Print the broken links of each file, or all links or their number; return the exit code."""
     status = 0
-    # Reads each file once, however many links point to its headings.
+    # Many links can point to headings of one file: keep the anchors found at each real path.
     read_anchors_once = cache(read_anchors)
     for name in args.files:
         path = Path(name)

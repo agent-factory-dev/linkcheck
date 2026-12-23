@@ -3,6 +3,7 @@ import io
 import pytest
 
 from linkcheck.cli import main
+from linkcheck.headings import find_anchors
 
 
 @pytest.fixture
@@ -98,6 +99,27 @@ def test_the_headings_of_one_page_are_not_used_for_the_next(folder, capsys):
     assert capsys.readouterr().out == (
         "one.md: #two: heading not found\ntwo.md: #one: heading not found\n"
     )
+
+
+def test_a_linked_file_is_parsed_once_however_links_spell_its_path(folder, capsys, monkeypatch):
+    (folder / "docs").mkdir()
+    (folder / "docs" / "a.md").write_text("# Title\n", encoding="utf-8")
+    (folder / "page.md").write_text(
+        "[a](docs/a.md#title) [b](./docs/a.md#title) [c](docs/../docs/a.md#no)\n", encoding="utf-8"
+    )
+    (folder / "docs" / "b.md").write_text("[a](a.md#title)\n", encoding="utf-8")
+    parsed = []
+
+    def find(text):
+        parsed.append(text)
+        return find_anchors(text)
+
+    monkeypatch.setattr("linkcheck.cli.find_anchors", find)
+
+    assert main(["page.md", "docs/b.md"]) == 1
+
+    assert capsys.readouterr().out == "page.md: docs/../docs/a.md#no: heading not found\n"
+    assert parsed == ["# Title\n"]
 
 
 # Which files are checked.

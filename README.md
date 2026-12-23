@@ -10,7 +10,7 @@ This is the demo repo of [Agent Factory](https://github.com/eoin-james-factory-l
 
 ```sh
 uv run linkcheck README.md  # print the broken links
-uv run linkcheck --offline README.md  # check the files only, make no web request
+uv run linkcheck --offline README.md  # check files and headings only, make no web request
 uv run linkcheck - < README.md  # read standard input
 uv run linkcheck --list README.md  # print every link, check none
 uv run linkcheck --count README.md  # print how many links it has
