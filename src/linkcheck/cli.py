@@ -244,23 +244,31 @@ def read_anchors(path: str) -> set[str] | None:
 
 
 class Page:
-    """A markdown text whose relative links are looked up from `folder`."""
+    """A markdown text whose relative links are looked up from `folder`.
+
+    `check_web` gets a web address without its `#part`, and says why it is broken, or None.
+    """
 
     def __init__(
-        self, text: str, folder: Path, read_anchors: Callable[[str], set[str] | None]
+        self,
+        text: str,
+        folder: Path,
+        read_anchors: Callable[[str], set[str] | None],
+        check_web: Callable[[str], str | None],
     ) -> None:
         self.text = text
         self.folder = folder
         self.read_anchors = read_anchors
+        self.check_web = check_web
 
     @cached_property
     def anchors(self) -> set[str]:
         return find_anchors(self.text)
 
-    def find_problem(self, link: str, offline: bool, timeout: float) -> str | None:
+    def find_problem(self, link: str, offline: bool) -> str | None:
         """Why a link in the page is broken, or None when it is not."""
         if WEB_LINK.match(link):
-            return None if offline else web_problem(link, timeout)
+            return None if offline else self.check_web(link.partition("#")[0])
         if NOT_RELATIVE.match(link):
             return None
         path = linked_path(link, self.folder)
@@ -387,6 +395,8 @@ def print_links(args: argparse.Namespace) -> int:
     status = 0
     # Many links can point to headings of one file: keep the anchors found at each real path.
     read_anchors_once = cache(read_anchors)
+    # Request each web address once. The cache is made here, so that it ends with the run.
+    check_web_once = cache(lambda address: web_problem(address, args.timeout))
     already_read: set[str] = set()
     for name in expand_folders(args.files):
         path = Path(name)
@@ -420,14 +430,14 @@ def print_links(args: argparse.Namespace) -> int:
             print(f"{path}: {len(links)}")
             continue
         # For `-` the parent is `.`, the current folder.
-        page = Page(text, path.parent, read_anchors_once)
+        page = Page(text, path.parent, read_anchors_once, check_web_once)
         for link, line in links:
             if any(pattern.fullmatch(link) for pattern in args.ignore):
                 continue
             if args.list:
                 print(f"{path}:{line}: {link}")
                 continue
-            problem = page.find_problem(link, args.offline, args.timeout)
+            problem = page.find_problem(link, args.offline)
             if problem is not None:
                 print(f"{path}:{line}: {link}: {problem}")
                 status = 1
