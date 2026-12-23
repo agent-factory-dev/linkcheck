@@ -275,4 +275,5 @@ def test_help_describes_the_web_check_and_offline(capsys):
     assert stop.value.code == 0
     text = " ".join(capsys.readouterr().out.split())
     assert "web links that cannot be reached or answer with an error" in text
-    assert "--offline make no web request: skip http and https links" in text
+    offline = "make no web request: skip http and https links, still check files and headings"
+    assert f"--offline {offline}" in text

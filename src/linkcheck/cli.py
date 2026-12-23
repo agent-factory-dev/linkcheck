@@ -1,5 +1,5 @@
-"""The `linkcheck` command: report the relative links in markdown files that point to no file, and
-the web links that cannot be reached or answer with an error."""
+"""The `linkcheck` command: report the relative links in markdown files that point to no file or
+to no heading, and the web links that cannot be reached or answer with an error."""
 
 import argparse
 import os
@@ -7,12 +7,15 @@ import re
 import string
 import sys
 import unicodedata
+from collections.abc import Callable
+from functools import cache, cached_property
 from html.entities import html5
 from importlib.metadata import version
 from pathlib import Path
 from typing import TextIO
 from urllib.parse import unquote
 
+from linkcheck.headings import find_anchors
 from linkcheck.web import web_problem
 
 # A link's optional title: "title", 'title' or (title); a backslash escapes a delimiter in it.
@@ -115,24 +118,65 @@ def find_links(text: str) -> list[str]:
     return [ESCAPE_OR_REFERENCE.sub(replace, target) for target in targets]
 
 
-def is_broken(link: str, folder: Path) -> bool:
-    """Whether a link is a relative path to a file or folder that does not exist in `folder`."""
-    if NOT_RELATIVE.match(link):
-        return False
+def linked_path(link: str, folder: Path) -> str | None:
+    """The path that a relative link in `folder` points to, or None for the page itself."""
     # Cut before decoding: a `%23` or `%3F` is a part of the file name.
     path = unquote(link.partition("#")[0].partition("?")[0])
-    if not path:
-        return False
-    # The `./` keeps a path that starts with an escaped `/` in the folder. `os.path.exists`, not
-    # `Path.exists`: on Python 3.12 that can raise for an address that cannot be a file name.
-    return not os.path.exists(os.path.join(folder, f"./{path}"))
+    # The `./` keeps a path that starts with an escaped `/` in the folder.
+    return os.path.join(folder, f"./{path}") if path else None
 
 
-def find_problem(link: str, folder: Path, offline: bool) -> str | None:
-    """Why a link in a markdown file in `folder` is broken, or None when it is not."""
-    if WEB_LINK.match(link):
-        return None if offline else web_problem(link)
-    return "file not found" if is_broken(link, folder) else None
+def is_markdown(path: str) -> bool:
+    """Whether a path is a file with the name of a markdown file."""
+    # A folder can have such a name too.
+    return path.lower().endswith((".md", ".markdown")) and os.path.isfile(path)
+
+
+def read_anchors(path: str) -> set[str] | None:
+    """The anchors in a markdown file, or None when it cannot be read."""
+    try:
+        return find_anchors(Path(path).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+class Page:
+    """A markdown text whose relative links are looked up from `folder`."""
+
+    def __init__(
+        self, text: str, folder: Path, read_anchors: Callable[[str], set[str] | None]
+    ) -> None:
+        self.text = text
+        self.folder = folder
+        self.read_anchors = read_anchors
+
+    @cached_property
+    def anchors(self) -> set[str]:
+        return find_anchors(self.text)
+
+    def find_problem(self, link: str, offline: bool) -> str | None:
+        """Why a link in the page is broken, or None when it is not."""
+        if WEB_LINK.match(link):
+            return None if offline else web_problem(link)
+        if NOT_RELATIVE.match(link):
+            return None
+        path = linked_path(link, self.folder)
+        # `os.path.exists`, not `Path.exists`: on Python 3.12 that can raise for an address that
+        # cannot be a file name.
+        if path is not None and not os.path.exists(path):
+            return "file not found"
+        part = unquote(link.partition("#")[2])
+        # Browsers go to the top of the page for these.
+        if part in ("", "top"):
+            return None
+        if path is None:
+            anchors = self.anchors
+        elif is_markdown(path):
+            # The real path: `a.md`, `./a.md` and `../docs/a.md` can be the same file.
+            anchors = self.read_anchors(os.path.realpath(path))
+        else:
+            return None
+        return None if anchors is None or part in anchors else "heading not found"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -146,7 +190,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--offline",
         action="store_true",
-        help="make no web request: skip http and https links and check only the files",
+        help="make no web request: skip http and https links, still check files and headings",
     )
     parser.add_argument("files", nargs="+", help="markdown files to read; - reads standard input")
     args = parser.parse_args(argv)
@@ -171,6 +215,8 @@ def send_to_devnull(stream: TextIO) -> None:
 def print_links(args: argparse.Namespace) -> int:
     """Print the broken links of each file, or all links or their number; return the exit code."""
     status = 0
+    # Many links can point to headings of one file: keep the anchors found at each real path.
+    read_anchors_once = cache(read_anchors)
     for name in args.files:
         path = Path(name)
         try:
@@ -195,12 +241,13 @@ def print_links(args: argparse.Namespace) -> int:
         if args.count:
             print(f"{path}: {len(links)}")
             continue
+        # For `-` the parent is `.`, the current folder.
+        page = Page(text, path.parent, read_anchors_once)
         for link in links:
             if args.list:
                 print(f"{path}: {link}")
                 continue
-            # For `-` the parent is `.`, the current folder.
-            problem = find_problem(link, path.parent, args.offline)
+            problem = page.find_problem(link, args.offline)
             if problem is not None:
                 print(f"{path}: {link}: {problem}")
                 status = 1
