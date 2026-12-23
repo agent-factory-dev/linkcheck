@@ -1,5 +1,6 @@
 """The `linkcheck` command: report the relative links in markdown files that point to no file or
-to no heading, and the web links that cannot be reached or answer with an error."""
+to no heading, and the web links that cannot be reached or answer with an error. Inline links
+(`[text](address)`) and reference-style links (`[text][id]`, `[id][]`, `[id]`) are both read."""
 
 import argparse
 import os
@@ -15,7 +16,7 @@ from pathlib import Path
 from typing import TextIO
 from urllib.parse import unquote
 
-from linkcheck.headings import find_anchors
+from linkcheck.headings import find_anchors, normalize
 from linkcheck.web import web_problem
 
 # A link's optional title: "title", 'title' or (title); a backslash escapes a delimiter in it.
@@ -46,6 +47,15 @@ def address(char: str) -> str:
 INLINE_LINK = re.compile(
     rf"{UNESCAPED}\[{TEXT}\]\(\s*({address(ADDRESS_CHAR)})(?:\s+(?:{TITLE}))?\s*\)"
 )
+# The id of a reference-style link. No bracket in it, and none in the text before `[id]` either: in
+# `[a [b] c][id]` the `[id]` is found on its own, with the same address.
+ID = r"(?:\\[\s\S]|[^\[\]\\])+"
+# `[text][id]`, `[id][]` or `[id]`; it is a link only when the id has a definition.
+REFERENCE_LINK = re.compile(rf"{UNESCAPED}\[({ID})\](?:\[({ID})?\])?")
+# A line `[id]: address "title"`, title optional. `[^id]` is a footnote. A `)` is a normal character
+# in the address: no parentheses stand around it here. `<address>` is not supported.
+DEFINITION = re.compile(rf" {{0,3}}\[(?!\s*[\]^])({ID})\]:\s*(?!<)(\S++)(?:\s+(?:{TITLE}))?\s*")
+LINE = re.compile(r"^.+", re.MULTILINE)
 # An HTML comment, over any number of lines; one that is never closed does not match.
 # `<!-->` and `<!--->` are whole comments too.
 COMMENT = rf"{UNESCAPED}<!--(?:-?>|[\s\S]*?-->)"
@@ -110,29 +120,70 @@ def decode_reference(reference: str) -> str:
     return decoded
 
 
-def find_links(text: str) -> list[tuple[str, int]]:
-    """The targets of the inline links (`[text](target "title")`, title optional), in order.
-
-    Each comes with the line that it starts on, counted from 1. Links in HTML comments are left
-    out. A target is without the backslashes that escape in it, and its character references are
-    decoded.
-    """
+def unescape_address(written: str) -> str:
+    """The address without the backslashes that escape in it, its character references decoded."""
 
     def replace(match: re.Match[str]) -> str:
         escaped, reference = match.groups()
         return decode_reference(reference) if escaped is None else escaped
 
+    return ESCAPE_OR_REFERENCE.sub(replace, written)
+
+
+def find_definitions(text: str) -> tuple[dict[str, str], list[tuple[int, int]]]:
+    """The address of each defined id, as it is written, and the spans of the definition lines."""
+    addresses: dict[str, str] = {}
+    spans = []
+    for line in LINE.finditer(text):
+        definition = DEFINITION.fullmatch(line[0])
+        if definition:
+            # The first definition of an id wins.
+            addresses.setdefault(normalize(definition[1]), definition[2])
+            spans.append(line.span())
+    return addresses, spans
+
+
+def find_links(text: str) -> list[tuple[str, int]]:
+    """The targets of the inline and the reference-style links, in the order of the text.
+
+    Inline links are `[text](target "title")`, title optional. Reference-style links are
+    `[text][id]`, `[id][]` and `[id]`, with a line `[id]: target "title"` anywhere in the text.
+    They count where they are used, not where the id is defined.
+
+    Each target comes with a line, counted from 1: the one that the target of an inline link starts
+    on, or that the id in a reference-style link starts on. Links in HTML comments are left out. A
+    target is without the backslashes that escape in it, and its character references are decoded.
+    """
     text = drop_comments(text)
+    addresses, taken = find_definitions(text)
+    # The place of each link, and its target as it is written.
+    found = []
+    for match in INLINE_LINK.finditer(text):
+        # The start of the target, not of the match: the text of a link can span lines.
+        found.append((match.start(1), match[1]))
+        taken.append(match.span())
+    # Reference-style links stand between the inline links and the definitions, never in them.
+    position = 0
+    for start, end in [*sorted(taken), (len(text), len(text))]:
+        for match in REFERENCE_LINK.finditer(text, position, start):
+            # In `[text][id](a.md)` the link is `[id](a.md)`, and `[text]` is plain text.
+            only_text = match.end() == match.end(1) + 1
+            if only_text and match.end() == start and text.startswith("[", start):
+                continue
+            # With no id in the second brackets, the first ones have it.
+            group = 2 if match[2] and match[2].strip() else 1
+            target = addresses.get(normalize(match[group]))
+            if target is not None:
+                found.append((match.start(group), target))
+        position = max(position, end)
     links = []
     line = 1
     counted = 0
-    for match in INLINE_LINK.finditer(text):
-        # The start of the target, not of the match: the text of a link can span lines.
-        start = match.start(1)
+    for start, target in sorted(found):
         # Count on from the link before, not from the top of the text again.
         line += text.count("\n", counted, start)
         counted = start
-        links.append((ESCAPE_OR_REFERENCE.sub(replace, match[1]), line))
+        links.append((unescape_address(target), line))
     return links
 
 
