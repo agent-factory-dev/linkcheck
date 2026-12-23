@@ -378,11 +378,12 @@ def test_standard_input_and_files_share_a_request(web, two_files, monkeypatch, c
 
 
 def test_a_second_run_requests_the_address_again(web, check):
+    text = f"[a]({PAGE}) [b]({PAGE})\n"
     web.answers = {PAGE: 404}
-    assert check(f"[a]({PAGE})\n") == (1, f"page.md:1: {PAGE}: 404\n")
+    assert check(text) == (1, f"page.md:1: {PAGE}: 404\n" * 2)
 
     web.answers = {PAGE: 200}
-    assert check(f"[a]({PAGE})\n") == (0, "")
+    assert check(text) == (0, "")
 
     assert web.sent == [("HEAD", PAGE)] * 2
 
