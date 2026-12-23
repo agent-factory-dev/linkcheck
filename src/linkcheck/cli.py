@@ -21,8 +21,26 @@ UNESCAPED = r"(?<!\\)(?:\\\\)*"
 TEXT = r"(?:\\[\s\S]|[^\]\\])*"
 # One character of a link's address; a backslash escapes an ASCII punctuation mark in it. Repeat it
 # with a possessive `++`: it never goes back to read the backslash of an escaped `)` as itself.
-ADDRESS_CHAR = rf"(?:\\[{re.escape(string.punctuation)}]|[^)\s])"
-INLINE_LINK = re.compile(rf"{UNESCAPED}\[{TEXT}\]\(\s*({ADDRESS_CHAR}++)(?:\s+(?:{TITLE}))?\s*\)")
+ADDRESS_CHAR = rf"(?:\\[{re.escape(string.punctuation)}]|[^()\s])"
+# How deep parentheses can nest in an address. `re` has no recursion, so there must be a limit;
+# CommonMark asks for at least 3.
+ADDRESS_DEPTH = 32
+
+
+def address(char: str) -> str:
+    """The pattern of a link's address: characters that match `char` and balanced parentheses.
+
+    Every repeat is possessive, so many unclosed `(` are not tried again in other pairings.
+    """
+    pair = rf"\({char}*+\)"
+    for _ in range(ADDRESS_DEPTH - 1):
+        pair = rf"\((?:{char}|{pair})*+\)"
+    return rf"(?:{char}|{pair})++"
+
+
+INLINE_LINK = re.compile(
+    rf"{UNESCAPED}\[{TEXT}\]\(\s*({address(ADDRESS_CHAR)})(?:\s+(?:{TITLE}))?\s*\)"
+)
 # An HTML comment, over any number of lines; one that is never closed does not match.
 # `<!-->` and `<!--->` are whole comments too.
 COMMENT = rf"{UNESCAPED}<!--(?:-?>|[\s\S]*?-->)"
@@ -32,7 +50,7 @@ GAP = rf"(?:\s|{COMMENT})"
 # they never go back into it to read it as text.
 TITLED_LINK = (
     rf"({UNESCAPED}\[(?:{COMMENT}|\\[\s\S]|[^\]\\])*+\]"
-    rf"\({GAP}*+(?:(?!{COMMENT}){ADDRESS_CHAR})++{GAP}++)"
+    rf"\({GAP}*+{address(rf'(?:(?!{COMMENT}){ADDRESS_CHAR})')}{GAP}++)"
     rf"({TITLE})(?={GAP}*+\))"
 )
 TITLED_LINK_OR_COMMENT = re.compile(rf"{TITLED_LINK}|{COMMENT}")
