@@ -1,10 +1,10 @@
 # linkcheck
 
-[![CI](https://github.com/eoin-james-factory-lab/linkcheck/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/eoin-james-factory-lab/linkcheck/actions/workflows/ci.yml)
+[![CI](https://github.com/agent-factory-dev/linkcheck/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/agent-factory-dev/linkcheck/actions/workflows/ci.yml)
 
 A small Python command that checks the links in markdown files. It looks up the file or folder that each relative link points to, and the heading if the link names one, requests each web link, and prints the links that are broken. It reads inline links and reference-style links: `[text][id]`, `[id][]` or `[id]`, with a line `[id]: address` elsewhere in the file. It also finds bare web addresses in angle brackets, such as `<https://example.com>`, and takes them exactly as they are written.
 
-This is the demo repo of [Agent Factory](https://github.com/eoin-james-factory-lab/agent-factory), which works on it through pull requests.
+This is the demo repo of [Agent Factory](https://github.com/agent-factory-dev/agent-factory), which works on it through pull requests.
 
 ## Use
 
