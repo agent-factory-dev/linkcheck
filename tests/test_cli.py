@@ -5,8 +5,11 @@ import os
 import string
 import subprocess
 import sys
+from email.message import Message
 from importlib.metadata import version
 from pathlib import Path
+from urllib.request import HTTPSHandler
+from urllib.response import addinfourl
 
 import pytest
 
@@ -1699,3 +1702,209 @@ def test_help_describes_format(capsys):
     assert stop.value.code == 0
     text = " ".join(capsys.readouterr().out.split())
     assert "--format {text,json} how to print the broken links" in text
+
+
+@pytest.fixture
+def timeouts(monkeypatch):
+    """Answer each https request with status 200; the timeout that each one was given."""
+    given = []
+
+    def answer(handler, request):
+        given.append(request.timeout)
+        response = addinfourl(io.BytesIO(), Message(), request.full_url, 200)
+        response.msg = "OK"
+        return response
+
+    monkeypatch.setattr(HTTPSHandler, "https_open", answer)
+    return given
+
+
+def write_table(folder, *lines):
+    """Write a pyproject.toml whose `[tool.linkcheck]` table has the lines."""
+    text = "\n".join(["[tool.linkcheck]", *lines, ""])
+    (folder / "pyproject.toml").write_text(text, encoding="utf-8")
+
+
+def refusal(capsys, *options):
+    """Run linkcheck on page.md, which must be refused; return the error without the usage."""
+    with pytest.raises(SystemExit) as stop:
+        main([*options, "page.md"])
+
+    assert stop.value.code == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    # The usage names `--ignore` and `--timeout`, so it must not count as naming a key.
+    return captured.err.partition("linkcheck: error: ")[2]
+
+
+def test_ignore_is_read_from_pyproject(folder, no_web_check, capsys):
+    write_table(folder, 'ignore = ["https://internal.example.com/*", "docs/*"]')
+    text = "[a](https://internal.example.com/wiki/a) [b](docs/b.md) [c](c.md)\n"
+    (folder / "page.md").write_text(text, encoding="utf-8")
+
+    assert main(["page.md"]) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == "page.md:1: c.md: file not found\n"
+    assert captured.err == ""
+
+
+@pytest.mark.parametrize("value", ["5", "0.5"])
+def test_timeout_is_read_from_pyproject(folder, timeouts, value):
+    write_table(folder, f"timeout = {value}")
+    (folder / "page.md").write_text("[a](https://example.com/a)\n", encoding="utf-8")
+
+    assert main(["page.md"]) == 0
+
+    assert timeouts == [float(value)]
+
+
+# 10 is the built-in default.
+@pytest.mark.parametrize("value", ["3", "10"])
+def test_the_timeout_option_beats_pyproject(folder, timeouts, value):
+    write_table(folder, "timeout = 5")
+    (folder / "page.md").write_text("[a](https://example.com/a)\n", encoding="utf-8")
+
+    assert main(["--timeout", value, "page.md"]) == 0
+
+    assert timeouts == [float(value)]
+
+
+def test_the_ignore_option_adds_to_pyproject(folder, capsys):
+    write_table(folder, 'ignore = ["docs/*"]')
+    (folder / "page.md").write_text("[a](docs/a.md) [b](b.md) [c](c.md)\n", encoding="utf-8")
+
+    assert main(["--ignore", "b.md", "page.md"]) == 1
+
+    assert capsys.readouterr().out == "page.md:1: c.md: file not found\n"
+
+
+@pytest.mark.parametrize(
+    ("option", "out"), [("--list", "page.md:1: b.md\n"), ("--count", "page.md: 2\n")]
+)
+def test_ignore_in_pyproject_acts_like_the_option_with_list_and_count(folder, capsys, option, out):
+    (folder / "page.md").write_text("[a](docs/a.md) [b](b.md)\n", encoding="utf-8")
+    assert main([option, "--ignore", "docs/*", "page.md"]) == 0
+    with_option = capsys.readouterr().out
+    write_table(folder, 'ignore = ["docs/*"]')
+
+    assert main([option, "page.md"]) == 0
+
+    assert capsys.readouterr().out == with_option == out
+
+
+@pytest.mark.parametrize(
+    ("line", "key"),
+    [
+        ("ignores = []", "'ignores'"),
+        ("list = true", "'list'"),
+        ('ignore = "docs/*"', "tool.linkcheck.ignore"),
+        ('ignore = ["docs/*", 1]', "tool.linkcheck.ignore"),
+        ('timeout = "5"', "tool.linkcheck.timeout"),
+        ("timeout = true", "tool.linkcheck.timeout"),
+        ("timeout = [5]", "tool.linkcheck.timeout"),
+        ("timeout = 0", "tool.linkcheck.timeout"),
+        ("timeout = -0.5", "tool.linkcheck.timeout"),
+        ("timeout = nan", "tool.linkcheck.timeout"),
+        ("timeout = inf", "tool.linkcheck.timeout"),
+        ("timeout = 1e300", "tool.linkcheck.timeout"),
+        # Whole numbers that are too large for a float, and for `str`.
+        (f"timeout = 1{'0' * 400}", "tool.linkcheck.timeout"),
+        (f"timeout = 0x{'f' * 5000}", "tool.linkcheck.timeout"),
+    ],
+)
+def test_a_bad_key_or_value_in_pyproject_is_refused(folder, capsys, line, key):
+    write_table(folder, line)
+    # Broken, so that a check of the page would print it.
+    (folder / "page.md").write_text("[a](a.md)\n", encoding="utf-8")
+
+    assert key in refusal(capsys)
+
+
+@pytest.mark.parametrize(
+    ("line", "options", "key"),
+    [
+        ("timeout = 0", ["--timeout", "3"], "tool.linkcheck.timeout"),
+        ('ignore = "docs/*"', ["--ignore", "docs/*"], "tool.linkcheck.ignore"),
+    ],
+)
+def test_a_bad_value_in_pyproject_is_refused_with_the_option_too(
+    folder, capsys, line, options, key
+):
+    write_table(folder, line)
+    (folder / "page.md").write_text("[a](a.md)\n", encoding="utf-8")
+
+    assert key in refusal(capsys, *options)
+
+
+@pytest.mark.parametrize("text", ["[tool]\nlinkcheck = 5\n", "[[tool.linkcheck]]\ntimeout = 5\n"])
+def test_a_linkcheck_that_is_not_a_table_in_pyproject_is_refused(folder, capsys, text):
+    (folder / "pyproject.toml").write_text(text, encoding="utf-8")
+    (folder / "page.md").write_text("[a](a.md)\n", encoding="utf-8")
+
+    assert "tool.linkcheck" in refusal(capsys)
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"[tool.linkcheck\n",
+        b'[tool.linkcheck]\nignore = ["caf\xe9"]\n',
+        # Python refuses to read a decimal number this long.
+        b"[tool.linkcheck]\ntimeout = " + b"1" * 5000 + b"\n",
+    ],
+    ids=["not TOML", "not UTF-8", "long number"],
+)
+def test_a_pyproject_that_cannot_be_read_is_refused(folder, capsys, content):
+    (folder / "pyproject.toml").write_bytes(content)
+    (folder / "page.md").write_text("[a](a.md)\n", encoding="utf-8")
+
+    assert "pyproject.toml" in refusal(capsys)
+
+
+@pytest.mark.parametrize("option", ["--help", "--version"])
+def test_help_and_version_work_with_a_bad_pyproject(folder, capsys, option):
+    (folder / "pyproject.toml").write_text("[tool.linkcheck\n", encoding="utf-8")
+
+    with pytest.raises(SystemExit) as stop:
+        main([option])
+
+    assert stop.value.code == 0
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        None,
+        "",
+        '[project]\nname = "x"\n',
+        "[tool.ruff]\nline-length = 100\n",
+        "tool = 5\n",
+        "[tool.linkcheck]\n",
+    ],
+)
+def test_without_options_in_pyproject_nothing_changes(folder, timeouts, capsys, text):
+    if text is not None:
+        (folder / "pyproject.toml").write_text(text, encoding="utf-8")
+    page = "[a](https://example.com/a) [b](b.md) [c](c.md)\n"
+    (folder / "page.md").write_text(page, encoding="utf-8")
+
+    assert main(["--ignore", "c.md", "page.md"]) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == "page.md:1: b.md: file not found\n"
+    assert captured.err == ""
+    assert timeouts == [10]
+
+
+def test_only_the_pyproject_of_the_current_folder_is_read(folder, monkeypatch, capsys):
+    write_table(folder, 'ignore = ["*"]')
+    (folder / "current" / "docs").mkdir(parents=True)
+    write_table(folder / "current" / "docs", 'ignore = ["*"]')
+    (folder / "current" / "docs" / "page.md").write_text("[a](a.md)\n", encoding="utf-8")
+    monkeypatch.chdir(folder / "current")
+
+    assert main(["docs/page.md"]) == 1
+
+    assert capsys.readouterr().out == "docs/page.md:1: a.md: file not found\n"

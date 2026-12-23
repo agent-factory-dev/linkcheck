@@ -9,6 +9,7 @@ import os
 import re
 import string
 import sys
+import tomllib
 import unicodedata
 from collections.abc import Callable, Iterator
 from functools import cache, cached_property
@@ -96,6 +97,10 @@ NOT_DECODED = ("Cc", "Zl", "Zp", "Cs")
 # The start of an address that is not a relative path: a scheme (`https:`, `mailto:`) or a `/`.
 NOT_RELATIVE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:|/")
 WEB_LINK = re.compile(r"https?:", re.IGNORECASE)
+# How long to wait in each web request, in seconds, when neither `--timeout` nor the file says it.
+DEFAULT_TIMEOUT = 10
+# The file in the current folder whose `[tool.linkcheck]` table has the project's default options.
+CONFIG_FILE = "pyproject.toml"
 
 
 def drop_comments(text: str) -> str:
@@ -314,6 +319,45 @@ def timeout_seconds(written: str) -> float:
     return seconds
 
 
+def read_config() -> tuple[list[re.Pattern[str]], float]:
+    """The ignore patterns and the timeout from the config file, or the built-in defaults.
+
+    Raises ValueError, with a message for the user, for a file or a table that is refused.
+    """
+    try:
+        with open(CONFIG_FILE, "rb") as file:
+            tool = tomllib.load(file).get("tool")
+    except FileNotFoundError:
+        tool = None
+    except OSError as error:
+        raise ValueError(f"{CONFIG_FILE}: cannot be read: {error.strerror}") from error
+    except UnicodeDecodeError as error:
+        raise ValueError(f"{CONFIG_FILE}: not valid UTF-8") from error
+    except ValueError as error:
+        # Not only TOMLDecodeError: a number with too many digits is a plain ValueError.
+        raise ValueError(f"{CONFIG_FILE}: not valid TOML: {error}") from error
+    table = tool.get("linkcheck", {}) if isinstance(tool, dict) else {}
+    if not isinstance(table, dict):
+        raise ValueError(f"{CONFIG_FILE}: tool.linkcheck: must be a table")
+    for key in table:
+        if key not in ("ignore", "timeout"):
+            raise ValueError(f"{CONFIG_FILE}: unknown key in tool.linkcheck: {key!r}")
+    ignore = table.get("ignore", [])
+    if not isinstance(ignore, list) or not all(isinstance(item, str) for item in ignore):
+        raise ValueError(f"{CONFIG_FILE}: tool.linkcheck.ignore: must be a list of strings")
+    timeout = table.get("timeout", DEFAULT_TIMEOUT)
+    # `True` and `False` are of type `int` too.
+    if isinstance(timeout, bool) or not isinstance(timeout, int | float):
+        raise ValueError(f"{CONFIG_FILE}: tool.linkcheck.timeout: must be a number of seconds")
+    try:
+        # As text, as from the command line: `float` raises OverflowError for a very large `int`.
+        # `str` raises ValueError for an even larger one, which can be written in hexadecimal.
+        seconds = timeout_seconds(str(timeout))
+    except (argparse.ArgumentTypeError, ValueError) as error:
+        raise ValueError(f"{CONFIG_FILE}: tool.linkcheck.timeout: {error}") from error
+    return [ignore_pattern(item) for item in ignore], seconds
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="linkcheck", description=__doc__)
     parser.add_argument("--version", action="version", version=f"%(prog)s {version('linkcheck')}")
@@ -337,10 +381,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--timeout",
         type=timeout_seconds,
-        default=10,
+        # None, not the built-in default: the option beats the config file with that value too.
+        default=None,
         metavar="SECONDS",
         help="how long to wait in each web request, more than 0, decimals allowed "
-        "(default: %(default)s)",
+        f"(default: {DEFAULT_TIMEOUT})",
     )
     parser.add_argument(
         "--ignore",
@@ -362,6 +407,14 @@ def main(argv: list[str] | None = None) -> int:
         # The JSON is a list of broken links, and these two look for none.
         option = "--list" if args.list else "--count"
         parser.error(f"argument --format: json not allowed with argument {option}")
+    # After the arguments are parsed, so that `--help` and `--version` work with a bad file.
+    try:
+        ignore, timeout = read_config()
+    except ValueError as error:
+        parser.error(str(error))
+    args.ignore = ignore + args.ignore
+    if args.timeout is None:
+        args.timeout = timeout
     try:
         status = print_links(args)
         # Flush here: when Python does it at exit, a closed pipe can no longer be caught.

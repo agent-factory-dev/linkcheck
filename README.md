@@ -37,6 +37,16 @@ A web link (`http:` or `https:`) is checked by requesting it. It is broken when 
 
 In a pattern, `*` stands for any text, including none and including `/`. Every other character stands for itself, also `?` and `[`, and upper and lower case differ. The pattern must match the whole address, as `--list` prints it and with any `#part`: `docs` does not skip `docs/a.md`, and `docs/*` does.
 
+Default options for a project can stand in a `[tool.linkcheck]` table in `pyproject.toml`, so that everyone, and CI, runs the same check:
+
+```toml
+[tool.linkcheck]
+ignore = ["https://internal.example.com/*", "drafts/*"]
+timeout = 5
+```
+
+Both keys are optional. `ignore` is a list of patterns, which mean the same as for `--ignore`; patterns given with `--ignore` are added to them. `timeout` is a number of seconds, as for `--timeout`; `--timeout` on the command line wins over it. Only the `pyproject.toml` in the current folder, the one linkcheck runs in, is read: not one in a folder above it or in the folder of a markdown file. An unknown key or a bad value in the table, or a `pyproject.toml` that is not valid TOML or not UTF-8, stops linkcheck with a message and exit code 2 before any markdown file is read, also when the command line gives the same option.
+
 Not checked are links with another scheme (`mailto:`), links that start with `/`, and the `#part` of web links.
 
 `-` reads markdown from standard input. Its links are looked up from the current folder and printed with `-` as the file name: `-:12: b.md: file not found`. It can stand among file names and is read in its turn: `linkcheck page.md -` checks `page.md` first, then standard input.
@@ -57,7 +67,7 @@ The exit code is
 
 - 0 when no link is broken; with `--list` and `--count`, when all files are read
 - 1 when a link is broken or a file or folder to read does not exist; the other files are still read
-- 2 when the command is used wrongly, such as with an unknown option
+- 2 when the command is used wrongly, such as with an unknown option, or when `pyproject.toml` or its `[tool.linkcheck]` table is not valid
 
 ## Develop
 
