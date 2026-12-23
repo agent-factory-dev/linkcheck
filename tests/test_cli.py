@@ -158,6 +158,47 @@ def test_balanced_parentheses_are_part_of_the_address(tmp_path, capsys, text, ta
     assert capsys.readouterr().out == "".join(f"{page}:1: {target}\n" for target in targets)
 
 
+@pytest.mark.parametrize(
+    ("text", "targets"),
+    [
+        ("[a](<my file.md>)", ["my file.md"]),
+        ("[a](<b.md>)", ["b.md"]),
+        ('[a](<my file.md> "Title")', ["my file.md"]),
+        ("[a]( <my file.md> )", ["my file.md"]),
+        ('[a]( <my file.md> "Title" )', ["my file.md"]),
+        ("[a](<b (c).md>)", ["b (c).md"]),
+        ("[a](<b).md>) [d](d.md)", ["b).md", "d.md"]),
+        (r"[a](<b\>c.md>)", ["b>c.md"]),
+        (r"[a](<b\<c.md>)", ["b<c.md"]),
+        # The first backslash escapes the second one, not the `>`.
+        (r"[a](<b\\>) [d](d.md)", ["b\\", "d.md"]),
+        # Never read as a plain address: not closed on its line, empty, or with text after it.
+        ("[a](<b.md)", []),
+        (r"[a](<b.md\>)", []),
+        ("[a](<b\nc.md>)", []),
+        ("[a](<>)", []),
+        ("[a](<b.md>c)", []),
+        # As in Markdown, no unescaped `<` in it: the first bracket does not run into the next link.
+        ("[a](<b.md) [c](<c.md>)", ["c.md"]),
+        # An escaped `<` starts a plain address.
+        (r"[a](\<b.md)", ["<b.md"]),
+        # A comment before the address is not an address in brackets.
+        ("[x](<!-- c --> x.md)", ["x.md"]),
+        ("[x](<!-- c --> <my file.md>)", ["my file.md"]),
+        # A `<!--` in the title starts no comment.
+        ('[x](<my file.md> "<!--") [a](a.md) <!-- c -->', ["my file.md", "a.md"]),
+        ('[x](<> "<!--") [a](a.md) <!-- c -->', ["a.md"]),
+    ],
+)
+def test_an_address_can_stand_in_angle_brackets(tmp_path, capsys, text, targets):
+    page = tmp_path / "page.md"
+    page.write_text(f"{text}\n", encoding="utf-8")
+
+    assert main(["--list", str(page)]) == 0
+
+    assert capsys.readouterr().out == "".join(f"{page}:1: {target}\n" for target in targets)
+
+
 @pytest.mark.parametrize("mark", string.punctuation)
 def test_each_punctuation_mark_can_be_escaped_in_the_address(tmp_path, capsys, mark):
     page = tmp_path / "page.md"

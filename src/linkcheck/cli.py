@@ -44,8 +44,14 @@ def address(char: str) -> str:
     return rf"(?:{char}|{pair})++"
 
 
+# One character of an address in angle brackets, `<my file.md>`. Repeat it possessively too. As in
+# Markdown, an unescaped `<` or a line break cannot stand in it.
+BRACKETED_CHAR = rf"(?:\\[{re.escape(string.punctuation)}]|[^<>\r\n])"
+# The address is the first group when it stands in angle brackets, else the second one. A plain
+# address never starts with an unescaped `<`.
 INLINE_LINK = re.compile(
-    rf"{UNESCAPED}\[{TEXT}\]\(\s*({address(ADDRESS_CHAR)})(?:\s+(?:{TITLE}))?\s*\)"
+    rf"{UNESCAPED}\[{TEXT}\]"
+    rf"\(\s*(?:<({BRACKETED_CHAR}++)>|(?!<)({address(ADDRESS_CHAR)}))(?:\s+(?:{TITLE}))?\s*\)"
 )
 # The id of a reference-style link. No bracket in it, and none in the text before `[id]` either: in
 # `[a [b] c][id]` the `[id]` is found on its own, with the same address.
@@ -62,10 +68,11 @@ COMMENT = rf"{UNESCAPED}<!--(?:-?>|[\s\S]*?-->)"
 GAP = rf"(?:\s|{COMMENT})"
 # A link up to its title, then the title. Comments can stand anywhere in the link but in its title,
 # and a `]` or `)` in a comment does not count. The possessive `*+` and `++` keep a comment whole:
-# they never go back into it to read it as text.
+# they never go back into it to read it as text. The brackets of `<>` can be empty here: that is no
+# address to list, but its title is still a title.
 TITLED_LINK = (
     rf"({UNESCAPED}\[(?:{COMMENT}|\\[\s\S]|[^\]\\])*+\]"
-    rf"\({GAP}*+{address(rf'(?:(?!{COMMENT}){ADDRESS_CHAR})')}{GAP}++)"
+    rf"\({GAP}*+(?:<{BRACKETED_CHAR}*+>|(?!<){address(rf'(?:(?!{COMMENT}){ADDRESS_CHAR})')}){GAP}++)"
     rf"({TITLE})(?={GAP}*+\))"
 )
 TITLED_LINK_OR_COMMENT = re.compile(rf"{TITLED_LINK}|{COMMENT}")
@@ -160,7 +167,8 @@ def find_links(text: str) -> list[tuple[str, int]]:
     found = []
     for match in INLINE_LINK.finditer(text):
         # The start of the target, not of the match: the text of a link can span lines.
-        found.append((match.start(1), match[1]))
+        group = 2 if match[1] is None else 1
+        found.append((match.start(group), match[group]))
         taken.append(match.span())
     # Reference-style links stand between the inline links and the definitions, never in them.
     position = 0
