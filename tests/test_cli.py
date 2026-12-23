@@ -199,6 +199,122 @@ def test_an_address_can_stand_in_angle_brackets(tmp_path, capsys, text, targets)
     assert capsys.readouterr().out == "".join(f"{page}:1: {target}\n" for target in targets)
 
 
+@pytest.mark.parametrize(
+    "address",
+    [
+        "https://example.com/a",
+        "http://example.com/b",
+        "HTTPS://example.com/a",
+        "HTTP://example.com/b",
+    ],
+)
+def test_a_bare_web_address_is_listed_and_counted(tmp_path, capsys, address):
+    page = tmp_path / "page.md"
+    page.write_text(f"# Links\n\nSee <{address}>.\n", encoding="utf-8")
+
+    assert main(["--list", str(page)]) == 0
+    assert capsys.readouterr().out == f"{page}:3: {address}\n"
+
+    assert main(["--count", str(page)]) == 0
+    assert capsys.readouterr().out == f"{page}: 1\n"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "<br>",
+        '<a name="x">',
+        '<a href="https://example.com">',
+        "<me@example.com>",
+        "<https://example.com/a b>",
+        "<https://example.com/a\nb>",
+        "<https://>",
+        "<https://example.com/a",
+        "<ftp://example.com/a>",
+        "https://example.com/a",
+    ],
+)
+def test_what_is_not_a_web_address_in_angle_brackets_is_not_listed(tmp_path, capsys, text):
+    page = tmp_path / "page.md"
+    page.write_text(f"<https://example.com/1>\n{text}\n", encoding="utf-8")
+
+    assert main(["--list", str(page)]) == 0
+
+    assert capsys.readouterr().out == f"{page}:1: https://example.com/1\n"
+
+
+def test_bare_addresses_and_other_links_are_listed_in_the_order_of_the_file(tmp_path, capsys):
+    page = tmp_path / "page.md"
+    page.write_text(
+        "[a](a.md) <https://example.com/1> [b](b.md)\n"
+        "<https://example.com/2><https://example.com/3> [c][id]\n"
+        "\n"
+        "[id]: c.md\n"
+        "\n"
+        "<https://example.com/4>\n",
+        encoding="utf-8",
+    )
+
+    assert main(["--list", str(page)]) == 0
+
+    assert capsys.readouterr().out == (
+        f"{page}:1: a.md\n"
+        f"{page}:1: https://example.com/1\n"
+        f"{page}:1: b.md\n"
+        f"{page}:2: https://example.com/2\n"
+        f"{page}:2: https://example.com/3\n"
+        f"{page}:2: c.md\n"
+        f"{page}:6: https://example.com/4\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "target"),
+    [
+        ("[<https://example.com/a>](b.md)", "b.md"),
+        ("[a](<https://example.com/a>)", "https://example.com/a"),
+        ('[a](b.md "<https://example.com/a>")', "b.md"),
+        # The same in a reference-style link, but only when its id has a definition.
+        ("[<https://example.com/a>][id]\n\n[id]: b.md", "b.md"),
+        ("[<https://example.com/a>][id]", "https://example.com/a"),
+        ("[<https://example.com/a>]", "https://example.com/a"),
+        ('[a][id]\n\n[id]: b.md "<https://example.com/a>"', "b.md"),
+        # The bare address starts first: the brackets in it are a part of it.
+        ("<https://example.com/[id]>\n\n[id]: b.md", "https://example.com/[id]"),
+    ],
+)
+def test_a_bare_address_that_overlaps_a_link_gives_one_link(tmp_path, capsys, text, target):
+    page = tmp_path / "page.md"
+    page.write_text(f"{text}\n", encoding="utf-8")
+
+    assert main(["--list", str(page)]) == 0
+
+    assert capsys.readouterr().out == f"{page}:1: {target}\n"
+
+
+@pytest.mark.parametrize(
+    ("text", "targets"),
+    [
+        ("<!-- <https://example.com/a> -->", []),
+        (r"\<https://example.com/a>", []),
+        (r"\\<https://example.com/a>", ["https://example.com/a"]),
+        (r"\\\<https://example.com/a>", []),
+        # No backslash escapes inside the brackets.
+        (r"<https://example.com/a\_b>", [r"https://example.com/a\_b"]),
+        ("<https://example.com/a\\>", ["https://example.com/a\\"]),
+    ],
+)
+def test_comments_and_backslashes_around_and_in_a_bare_address(tmp_path, capsys, text, targets):
+    page = tmp_path / "page.md"
+    page.write_text(f"{text} [b](b.md)\n", encoding="utf-8")
+
+    assert main(["--list", str(page)]) == 0
+
+    assert capsys.readouterr().out == "".join(
+        f"{page}:1: {target}\n" for target in [*targets, "b.md"]
+    )
+
+
 @pytest.mark.parametrize("mark", string.punctuation)
 def test_each_punctuation_mark_can_be_escaped_in_the_address(tmp_path, capsys, mark):
     page = tmp_path / "page.md"
