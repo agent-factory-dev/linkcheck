@@ -1,6 +1,7 @@
 """The `linkcheck` command: report the relative links in markdown files that point to no file or
 to no heading, and the web links that cannot be reached or answer with an error. Inline links
-(`[text](address)`) and reference-style links (`[text][id]`, `[id][]`, `[id]`) are both read."""
+(`[text](address)`), reference-style links (`[text][id]`, `[id][]`, `[id]`) and bare web addresses
+in angle brackets (`<https://example.com>`) are all read."""
 
 import argparse
 import os
@@ -21,7 +22,7 @@ from linkcheck.web import web_problem
 
 # A link's optional title: "title", 'title' or (title); a backslash escapes a delimiter in it.
 TITLE = r""""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\)"""
-# An odd number of backslashes before the `[` escapes it; pairs are escaped backslashes.
+# An odd number of backslashes before a `[` or `<` escapes it; pairs are escaped backslashes.
 UNESCAPED = r"(?<!\\)(?:\\\\)*"
 # A link's text; a backslash escapes a `]` in it. `[\s\S]`, not `.`: a backslash can end a line.
 TEXT = r"(?:\\[\s\S]|[^\]\\])*"
@@ -49,10 +50,15 @@ def address(char: str) -> str:
 BRACKETED_CHAR = rf"(?:\\[{re.escape(string.punctuation)}]|[^<>\r\n])"
 # The address is the first group when it stands in angle brackets, else the second one. A plain
 # address never starts with an unescaped `<`.
-INLINE_LINK = re.compile(
+INLINE_LINK = (
     rf"{UNESCAPED}\[{TEXT}\]"
     rf"\(\s*(?:<({BRACKETED_CHAR}++)>|(?!<)({address(ADDRESS_CHAR)}))(?:\s+(?:{TITLE}))?\s*\)"
 )
+# A web address on its own, `<https://example.com>`. A backslash in it escapes nothing.
+BARE_ADDRESS = rf"{UNESCAPED}<((?i:https?://)[^\s<>]+)>"
+# One pattern, scanned once: an address in the text, target or title of an inline link is not found
+# a second time. A bare address is the third group.
+INLINE_LINK_OR_BARE_ADDRESS = re.compile(rf"{INLINE_LINK}|{BARE_ADDRESS}")
 # The id of a reference-style link. No bracket in it, and none in the text before `[id]` either: in
 # `[a [b] c][id]` the `[id]` is found on its own, with the same address.
 ID = r"(?:\\[\s\S]|[^\[\]\\])+"
@@ -151,24 +157,34 @@ def find_definitions(text: str) -> tuple[dict[str, str], list[tuple[int, int]]]:
 
 
 def find_links(text: str) -> list[tuple[str, int]]:
-    """The targets of the inline and the reference-style links, in the order of the text.
+    """The targets of all links, in the order of the text.
 
     Inline links are `[text](target "title")`, title optional. Reference-style links are
     `[text][id]`, `[id][]` and `[id]`, with a line `[id]: target "title"` anywhere in the text.
-    They count where they are used, not where the id is defined.
+    They count where they are used, not where the id is defined. Bare web addresses in angle
+    brackets, `<http://...>` and `<https://...>`, are links too, except inside another link.
 
-    Each target comes with a line, counted from 1: the one that the target of an inline link starts
-    on, or that the id in a reference-style link starts on. Links in HTML comments are left out. A
-    target is without the backslashes that escape in it, and its character references are decoded.
+    Each target comes with a line, counted from 1: the one that the target of an inline link or a
+    bare address starts on, or that the id in a reference-style link starts on. Links in HTML
+    comments are left out. A target is without the backslashes that escape in it, and its character
+    references are decoded; a bare address is kept as it is written.
     """
     text = drop_comments(text)
     addresses, taken = find_definitions(text)
-    # The place of each link, and its target as it is written.
+    # The place of each link, and its target.
     found = []
-    for match in INLINE_LINK.finditer(text):
+    # The start, end, place and target of what a bare address can overlap, and of bare addresses.
+    # A definition is no link: it has no target.
+    overlapping: list[tuple[int, int, int, str | None]] = [
+        (start, end, start, None) for start, end in taken
+    ]
+    for match in INLINE_LINK_OR_BARE_ADDRESS.finditer(text):
+        if match[3] is not None:
+            overlapping.append((*match.span(), match.start(3), match[3]))
+            continue
         # The start of the target, not of the match: the text of a link can span lines.
         group = 2 if match[1] is None else 1
-        found.append((match.start(group), match[group]))
+        found.append((match.start(group), unescape_address(match[group])))
         taken.append(match.span())
     # Reference-style links stand between the inline links and the definitions, never in them.
     position = 0
@@ -182,8 +198,17 @@ def find_links(text: str) -> list[tuple[str, int]]:
             group = 2 if match[2] and match[2].strip() else 1
             target = addresses.get(normalize(match[group]))
             if target is not None:
-                found.append((match.start(group), target))
+                place = match.start(group)
+                overlapping.append((*match.span(), place, unescape_address(target)))
         position = max(position, end)
+    # Of those that overlap, only the one that starts first counts.
+    position = 0
+    for start, end, place, target in sorted(overlapping, key=lambda item: item[0]):
+        if start < position:
+            continue
+        position = end
+        if target is not None:
+            found.append((place, target))
     links = []
     line = 1
     counted = 0
@@ -191,7 +216,7 @@ def find_links(text: str) -> list[tuple[str, int]]:
         # Count on from the link before, not from the top of the text again.
         line += text.count("\n", counted, start)
         counted = start
-        links.append((unescape_address(target), line))
+        links.append((target, line))
     return links
 
 
