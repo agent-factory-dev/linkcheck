@@ -10,12 +10,15 @@ This is the demo repo of [Agent Factory](https://github.com/eoin-james-factory-l
 
 ```sh
 uv run linkcheck README.md  # print the broken links
+uv run linkcheck docs  # check every markdown file in a folder and its subfolders
 uv run linkcheck --offline README.md  # check files and headings only, make no web request
 uv run linkcheck - < README.md  # read standard input
 uv run linkcheck --list README.md  # print every link, check none
 uv run linkcheck --count README.md  # print how many links it has
 uv run linkcheck --version  # print the installed version
 ```
+
+Files and folders can be mixed, and are read in the order given. In a folder, every file whose name ends in `.md` or `.markdown` (lower case) is read, at any depth and sorted by path, and is shown with the folder in front: `docs/guide/a.md`. Subfolders whose name starts with a dot, subfolders named `node_modules` and symlinks to folders are skipped, but a folder that is itself named on the command line is always read: `linkcheck .github`. A file that is reached more than once, such as by its own name and in a folder, is read once, at its first place. A folder without markdown files prints nothing.
 
 A link to a file or folder that does not exist gets one line, with the address that the markdown stands for (`&amp;` is read as `&`): `page.md:12: docs/missing.md: file not found`. The number is the link's line, counted from 1; when a link spans lines, it is the line on which the address starts. Links are looked up from the folder of the markdown file. A `#heading` or `?query` at the end is left out of the lookup of the file, and percent escapes are decoded: `docs/my%20file.md` is the file `docs/my file.md`.
 
@@ -36,7 +39,7 @@ Not checked are links with another scheme (`mailto:`), links that start with `/`
 The exit code is
 
 - 0 when no link is broken; with `--list` and `--count`, when all files are read
-- 1 when a link is broken or a markdown file does not exist; the other files are still read
+- 1 when a link is broken or a file or folder to read does not exist; the other files are still read
 - 2 when the command is used wrongly, such as with an unknown option
 
 ## Develop

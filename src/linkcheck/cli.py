@@ -7,7 +7,7 @@ import re
 import string
 import sys
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from functools import cache, cached_property
 from html.entities import html5
 from importlib.metadata import version
@@ -210,7 +210,12 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="make no web request: skip http and https links, still check files and headings",
     )
-    parser.add_argument("files", nargs="+", help="markdown files to read; - reads standard input")
+    parser.add_argument(
+        "files",
+        nargs="+",
+        help="markdown files to read, and folders to read every .md and .markdown file in, with "
+        "their subfolders; - reads standard input",
+    )
     args = parser.parse_args(argv)
     try:
         status = print_links(args)
@@ -230,20 +235,48 @@ def send_to_devnull(stream: TextIO) -> None:
         os.dup2(devnull.fileno(), stream.fileno())
 
 
+def markdown_files(folder: Path) -> list[Path]:
+    """The markdown files in a folder and its subfolders, sorted by path."""
+    found = []
+    # `os.walk` does not follow symlinks to subfolders, so a loop of them does no harm.
+    for parent, subfolders, files in os.walk(folder):
+        # Changed in place: `os.walk` goes into the subfolders that are left in its list.
+        subfolders[:] = [
+            name for name in subfolders if not name.startswith(".") and name != "node_modules"
+        ]
+        found += [Path(parent, name) for name in files if name.endswith((".md", ".markdown"))]
+    return sorted(found)
+
+
+def expand_folders(names: list[str]) -> Iterator[str]:
+    """The names in order, with the markdown files of a folder in place of its name."""
+    for name in names:
+        if name != "-" and os.path.isdir(name):
+            yield from map(str, markdown_files(Path(name)))
+        else:
+            yield name
+
+
 def print_links(args: argparse.Namespace) -> int:
     """Print the broken links of each file, or all links or their number; return the exit code."""
     status = 0
     # Many links can point to headings of one file: keep the anchors found at each real path.
     read_anchors_once = cache(read_anchors)
-    for name in args.files:
+    already_read: set[str] = set()
+    for name in expand_folders(args.files):
         path = Path(name)
+        # Standard input is no file: it has no place, and is read each time it is named.
+        place = None if name == "-" else os.path.abspath(path)
+        if place in already_read:
+            continue
         try:
             if name == "-":
                 # The bytes, not `sys.stdin.read()`: that decodes by locale, and files are UTF-8.
                 text = sys.stdin.buffer.read().decode("utf-8")
             else:
                 text = path.read_text(encoding="utf-8")
-        except FileNotFoundError:
+        except (FileNotFoundError, IsADirectoryError):
+            # Only an empty name is still a folder here: `Path("")` is the current one.
             # `name`, not `path`: Path normalizes, and the message shows the path as given.
             try:
                 print(f"linkcheck: {name}: no such file", file=sys.stderr)
@@ -255,6 +288,8 @@ def print_links(args: argparse.Namespace) -> int:
                 send_to_devnull(sys.stderr)
             status = 1
             continue
+        if place is not None:
+            already_read.add(place)
         links = find_links(text)
         if args.count:
             print(f"{path}: {len(links)}")
