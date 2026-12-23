@@ -17,7 +17,7 @@ uv run linkcheck --count README.md  # print how many links it has
 uv run linkcheck --version  # print the installed version
 ```
 
-A link to a file or folder that does not exist gets one line, with its address as it is written in the markdown: `page.md: docs/missing.md: file not found`. Links are looked up from the folder of the markdown file. A `#heading` or `?query` at the end is left out of the lookup, and percent escapes are decoded: `docs/my%20file.md` is the file `docs/my file.md`.
+A link to a file or folder that does not exist gets one line, with the address that the markdown stands for (`&amp;` is read as `&`): `page.md: docs/missing.md: file not found`. Links are looked up from the folder of the markdown file. A `#heading` or `?query` at the end is left out of the lookup, and percent escapes are decoded: `docs/my%20file.md` is the file `docs/my file.md`.
 
 A web link (`http:` or `https:`) is checked by requesting it. It is broken when the final answer, after any redirects, has status 400 or higher, and the status is printed: `page.md: https://example.com/gone: 404`. It is also broken when there is no usable answer, such as for an unknown host, a bad certificate, a malformed address or no answer within 10 seconds; then a short reason is printed: `page.md: https://example.com/slow: timed out`. The request is a `HEAD`, followed by a `GET` if the server does not support `HEAD` (status 405 or 501).
 
