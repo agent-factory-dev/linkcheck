@@ -1,9 +1,16 @@
 import io
+import os
+import subprocess
+import sys
 from importlib.metadata import version
+from pathlib import Path
 
 import pytest
 
 from linkcheck.cli import main
+
+# The installed command, for tests that need a process with real pipes.
+LINKCHECK = Path(sys.executable).parent / "linkcheck"
 
 
 def test_lists_the_links_of_a_file(tmp_path, capsys):
@@ -328,3 +335,69 @@ def test_help_describes_the_dash(capsys):
 
     assert stop.value.code == 0
     assert "- reads standard input" in " ".join(capsys.readouterr().out.split())
+
+
+def test_stops_quietly_when_the_reader_closes_a_long_output(tmp_path):
+    page = tmp_path / "page.md"
+    # Far more output than a pipe holds: linkcheck is still writing when the pipe closes.
+    page.write_text("".join(f"[a](missing-{i}.md)\n" for i in range(60_000)), encoding="utf-8")
+
+    with subprocess.Popen(
+        [LINKCHECK, page], stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8"
+    ) as process:
+        first_line = process.stdout.readline()
+        process.stdout.close()
+        errors = process.stderr.read()
+
+    assert first_line == f"{page}: missing-0.md\n"
+    assert errors == ""
+    assert process.returncode == 1
+
+
+@pytest.mark.parametrize("options", [[], ["--count"]])
+def test_stops_quietly_when_the_reader_is_gone_before_a_short_output(tmp_path, options):
+    page = tmp_path / "page.md"
+    page.write_text("[a](a.md)\n", encoding="utf-8")
+    read_end, write_end = os.pipe()
+    os.close(read_end)
+
+    # The one line stays in Python's buffer until the end, so only the last flush can fail.
+    try:
+        result = subprocess.run(
+            [LINKCHECK, *options, page], stdout=write_end, stderr=subprocess.PIPE, encoding="utf-8"
+        )
+    finally:
+        os.close(write_end)
+
+    assert result.stderr == ""
+    assert result.returncode == 1
+
+
+@pytest.mark.parametrize(
+    "names",
+    [
+        ["one.md", "missing.md"],
+        ["missing.md", "one.md", "two.md"],
+        ["one.md", "missing.md", "two.md", "missing-too.md"],
+    ],
+)
+def test_all_links_are_listed_when_only_the_reader_of_stderr_is_gone(tmp_path, names):
+    (tmp_path / "one.md").write_text("[a](a.md)\n", encoding="utf-8")
+    (tmp_path / "two.md").write_text("[b](b.md)\n", encoding="utf-8")
+    lines = {"one.md": "one.md: a.md\n", "two.md": "two.md: b.md\n"}
+    read_end, write_end = os.pipe()
+    os.close(read_end)
+
+    try:
+        result = subprocess.run(
+            [LINKCHECK, *names],
+            cwd=tmp_path,
+            stdout=subprocess.PIPE,
+            stderr=write_end,
+            encoding="utf-8",
+        )
+    finally:
+        os.close(write_end)
+
+    assert result.stdout == "".join(lines.get(name, "") for name in names)
+    assert result.returncode == 1
