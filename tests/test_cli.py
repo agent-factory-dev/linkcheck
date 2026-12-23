@@ -800,3 +800,222 @@ def test_help_describes_the_check_and_list(capsys):
     text = " ".join(capsys.readouterr().out.split())
     assert "report the relative links in markdown files" in text
     assert "print every link and check none" in text
+
+
+def write_pages(folder, *names):
+    """Write files with one link each, to an address made from the name of the file."""
+    for name in names:
+        page = folder / name
+        page.parent.mkdir(parents=True, exist_ok=True)
+        page.write_text(f"[a](to-{page.name})\n", encoding="utf-8")
+
+
+def listed(*names):
+    """What `--list` prints for files of `write_pages`."""
+    return "".join(f"{name}:1: to-{Path(name).name}\n" for name in names)
+
+
+def test_a_folder_is_read_at_any_depth_in_sorted_order(folder, capsys):
+    write_pages(
+        folder,
+        "docs/b.md",
+        "docs/a.md",
+        "docs/a-b.markdown",
+        "docs/a/z.md",
+        "docs/a/deep/er/c.markdown",
+        "docs/.draft.md",
+        # A folder can have the name of a markdown file.
+        "docs/c.md/d.md",
+        # Not read: another ending, or not in lower case.
+        "docs/notes.txt",
+        "docs/a/page.mdx",
+        "docs/a/UPPER.MD",
+        "docs/a/md",
+        "docs/a/b.md.bak",
+        "outside.md",
+    )
+
+    assert main(["--list", "docs"]) == 0
+
+    captured = capsys.readouterr()
+    # Sorted as paths: `a/z.md` comes before `a-b.markdown`, unlike in a sort of the text.
+    assert captured.out == listed(
+        "docs/.draft.md",
+        "docs/a/deep/er/c.markdown",
+        "docs/a/z.md",
+        "docs/a-b.markdown",
+        "docs/a.md",
+        "docs/b.md",
+        "docs/c.md/d.md",
+    )
+    assert captured.err == ""
+
+
+def test_links_in_a_folder_are_looked_up_from_the_folder_of_their_file(folder, capsys):
+    (folder / "docs" / "guide").mkdir(parents=True)
+    (folder / "docs" / "top.md").write_text("[a](guide/a.md)\n", encoding="utf-8")
+    (folder / "docs" / "guide" / "a.md").write_text("[t](../top.md) [b](b.md)\n", encoding="utf-8")
+
+    assert main(["docs"]) == 1
+
+    assert capsys.readouterr().out == "docs/guide/a.md:1: b.md: file not found\n"
+
+
+def test_count_prints_a_line_for_each_file_of_a_folder(folder, capsys):
+    write_pages(folder, "docs/a.md", "docs/guide/b.md")
+    (folder / "docs" / "empty.md").write_text("", encoding="utf-8")
+
+    assert main(["--count", "docs"]) == 0
+
+    assert capsys.readouterr().out == "docs/a.md: 1\ndocs/empty.md: 0\ndocs/guide/b.md: 1\n"
+
+
+def test_dot_folders_and_node_modules_in_a_folder_are_skipped(folder, capsys):
+    write_pages(
+        folder,
+        "docs/.hidden/a.md",
+        "docs/.hidden/deep/a.md",
+        "docs/guide/.hidden/a.md",
+        "docs/node_modules/a.md",
+        "docs/guide/node_modules/package/a.md",
+        "docs/guide/b.md",
+        "docs/my_node_modules/c.md",
+    )
+
+    assert main(["--list", "docs"]) == 0
+
+    assert capsys.readouterr().out == listed("docs/guide/b.md", "docs/my_node_modules/c.md")
+
+
+@pytest.mark.parametrize("name", [".github", "node_modules", "docs/.hidden"])
+def test_a_folder_that_is_skipped_below_another_is_read_when_named(folder, capsys, name):
+    write_pages(folder, f"{name}/a.md", f"{name}/deep/b.md", f"{name}/.hidden/c.md")
+
+    assert main(["--list", name]) == 0
+
+    assert capsys.readouterr().out == listed(f"{name}/a.md", f"{name}/deep/b.md")
+
+
+@pytest.mark.parametrize(
+    ("current", "name", "shown"),
+    [
+        (".", ".", ["a.md", "sub/b.md"]),
+        ("sub", "..", ["../a.md", "../sub/b.md"]),
+        (".", "./sub/", ["sub/b.md"]),
+    ],
+)
+def test_a_folder_can_be_named_with_dots(folder, monkeypatch, capsys, current, name, shown):
+    write_pages(folder, "a.md", "sub/b.md", ".git/c.md")
+    monkeypatch.chdir(folder / current)
+
+    assert main(["--list", name]) == 0
+
+    assert capsys.readouterr().out == listed(*shown)
+
+
+def test_symlinks_to_folders_are_followed_only_when_named(folder, capsys):
+    write_pages(folder, "docs/a.md", "other/b.md")
+    (folder / "docs" / "loop").symlink_to(folder / "docs", target_is_directory=True)
+    (folder / "docs" / "other").symlink_to(folder / "other", target_is_directory=True)
+    (folder / "docs" / "file.md").symlink_to(folder / "other" / "b.md")
+
+    assert main(["--list", "docs"]) == 0
+    assert capsys.readouterr().out == "docs/a.md:1: to-a.md\ndocs/file.md:1: to-b.md\n"
+    assert main(["--list", "docs/other"]) == 0
+    assert capsys.readouterr().out == listed("docs/other/b.md")
+
+
+def test_files_folders_and_a_dash_are_read_in_the_order_given(folder, stdin, capsys):
+    # `z.txt` is read: the endings count only for files found in a folder.
+    write_pages(folder, "z.txt", "docs/b.md", "docs/a.md", "a.md")
+    stdin("[s](s.md)\n")
+
+    assert main(["--list", "z.txt", "docs", "-", "a.md"]) == 0
+
+    assert capsys.readouterr().out == (
+        listed("z.txt", "docs/a.md", "docs/b.md") + "-:1: s.md\n" + listed("a.md")
+    )
+
+
+@pytest.mark.parametrize(
+    ("names", "shown"),
+    [
+        (["a.md", "a.md"], ["a.md"]),
+        (["a.md", "docs/b.md", "./a.md", "docs/../a.md"], ["a.md", "docs/b.md"]),
+        (["docs/guide/c.md", "docs"], ["docs/guide/c.md", "docs/b.md"]),
+        (["docs", "docs/b.md"], ["docs/b.md", "docs/guide/c.md"]),
+        (["docs", "docs/guide"], ["docs/b.md", "docs/guide/c.md"]),
+        (["docs/guide", "docs"], ["docs/guide/c.md", "docs/b.md"]),
+    ],
+)
+def test_a_file_reached_more_than_once_is_read_at_its_first_place(folder, capsys, names, shown):
+    write_pages(folder, "a.md", "docs/b.md", "docs/guide/c.md")
+
+    assert main(["--list", *names]) == 0
+
+    assert capsys.readouterr().out == listed(*shown)
+
+
+def test_a_file_named_by_its_absolute_path_too_is_read_once(folder, capsys):
+    write_pages(folder, "docs/a.md")
+
+    assert main(["--list", "docs", str(folder / "docs" / "a.md")]) == 0
+
+    assert capsys.readouterr().out == listed("docs/a.md")
+
+
+def test_a_symlink_to_a_file_is_another_file(folder, capsys):
+    write_pages(folder, "a.md")
+    (folder / "b.md").symlink_to("a.md")
+
+    assert main(["--list", "a.md", "b.md"]) == 0
+
+    assert capsys.readouterr().out == "a.md:1: to-a.md\nb.md:1: to-a.md\n"
+
+
+def test_a_dash_is_read_each_time_and_is_not_the_file_of_that_name(folder, stdin, capsys):
+    write_pages(folder, "-")
+    stdin("[s](s.md) [t](t.md)\n")
+
+    # The second `-` finds nothing left to read; `./-` is a file.
+    assert main(["--count", "-", "-", "./-"]) == 0
+
+    assert capsys.readouterr().out == "-: 2\n-: 0\n-: 1\n"
+
+
+@pytest.mark.parametrize("options", [[], ["--list"], ["--count"]])
+def test_a_folder_without_markdown_files_prints_nothing(folder, capsys, options):
+    write_pages(folder, "docs/notes.txt", "docs/.hidden/a.md")
+
+    assert main([*options, "docs"]) == 0
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
+
+
+def test_missing_paths_are_named_as_given_among_folders(folder, capsys):
+    write_pages(folder, "docs/a.md", "last/b.md")
+
+    # Reported each time it is named: only a file that was read is not read again.
+    assert main(["--list", "docs", "./missing/", "", "./missing/", "last"]) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == listed("docs/a.md", "last/b.md")
+    assert captured.err == (
+        "linkcheck: ./missing/: no such file\n"
+        "linkcheck: : no such file\n"
+        "linkcheck: ./missing/: no such file\n"
+    )
+
+
+def test_help_describes_folders(capsys):
+    with pytest.raises(SystemExit) as stop:
+        main(["--help"])
+
+    assert stop.value.code == 0
+    text = " ".join(capsys.readouterr().out.split())
+    assert (
+        "folders to read the .md and .markdown files in, "
+        "also in subfolders except dot folders and node_modules; - reads standard input"
+    ) in text
