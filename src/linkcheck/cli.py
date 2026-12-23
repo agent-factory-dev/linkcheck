@@ -14,6 +14,7 @@ from functools import cache, cached_property
 from html.entities import html5
 from importlib.metadata import version
 from pathlib import Path
+from threading import TIMEOUT_MAX
 from typing import TextIO
 from urllib.parse import unquote
 
@@ -256,10 +257,10 @@ class Page:
     def anchors(self) -> set[str]:
         return find_anchors(self.text)
 
-    def find_problem(self, link: str, offline: bool) -> str | None:
+    def find_problem(self, link: str, offline: bool, timeout: float) -> str | None:
         """Why a link in the page is broken, or None when it is not."""
         if WEB_LINK.match(link):
-            return None if offline else web_problem(link)
+            return None if offline else web_problem(link, timeout)
         if NOT_RELATIVE.match(link):
             return None
         path = linked_path(link, self.folder)
@@ -290,6 +291,20 @@ def ignore_pattern(written: str) -> re.Pattern[str]:
     return re.compile(".*".join(map(re.escape, written.split("*"))), re.DOTALL)
 
 
+def timeout_seconds(written: str) -> float:
+    """The number of seconds for `--timeout`."""
+    try:
+        seconds = float(written)
+    except ValueError:
+        seconds = 0
+    # False for `nan` too. Above the maximum, which `inf` is, a socket raises OverflowError.
+    if not 0 < seconds <= TIMEOUT_MAX:
+        raise argparse.ArgumentTypeError(
+            f"must be a number of seconds greater than 0 and at most {TIMEOUT_MAX:.0f}: {written!r}"
+        )
+    return seconds
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="linkcheck", description=__doc__)
     parser.add_argument("--version", action="version", version=f"%(prog)s {version('linkcheck')}")
@@ -302,6 +317,14 @@ def main(argv: list[str] | None = None) -> int:
         "--offline",
         action="store_true",
         help="make no web request: skip http and https links, still check files and headings",
+    )
+    parser.add_argument(
+        "--timeout",
+        type=timeout_seconds,
+        default=10,
+        metavar="SECONDS",
+        help="how long to wait in each web request, more than 0, decimals allowed "
+        "(default: %(default)s)",
     )
     parser.add_argument(
         "--ignore",
@@ -404,7 +427,7 @@ def print_links(args: argparse.Namespace) -> int:
             if args.list:
                 print(f"{path}:{line}: {link}")
                 continue
-            problem = page.find_problem(link, args.offline)
+            problem = page.find_problem(link, args.offline, args.timeout)
             if problem is not None:
                 print(f"{path}:{line}: {link}: {problem}")
                 status = 1

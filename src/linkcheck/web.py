@@ -18,24 +18,25 @@ from urllib.request import (
     UnknownHandler,
 )
 
-# How long a request may wait for an answer, in seconds.
-TIMEOUT = 10
 # The answers to HEAD that say nothing about the page: the server does not support the method.
 HEAD_NOT_SUPPORTED = (405, 501)
 # urllib follows these. As a final answer, one means that the redirect could not be followed.
 REDIRECTS = (301, 302, 303, 307, 308)
 
 
-def web_problem(link: str) -> str | None:
-    """Why the web link is broken, as a short text on one line, or None when it is not."""
+def web_problem(link: str, timeout: float) -> str | None:
+    """Why the web link is broken, as a short text on one line, or None when it is not.
+
+    `timeout` is how long each request may wait, in seconds.
+    """
     try:
         # An address may hold any ASCII punctuation; with `%` in it, a `%20` stays as it is.
         address = quote(link, safe=string.punctuation)
         check_form(address)
-        status, final_address = send("HEAD", address)
+        status, final_address = send("HEAD", address, timeout)
         if status in HEAD_NOT_SUPPORTED:
             # To the address that gave this answer, which is another one after a redirect.
-            status, _ = send("GET", final_address)
+            status, _ = send("GET", final_address, timeout)
     except (OSError, HTTPException, ValueError) as error:
         return describe(error)
     if status in REDIRECTS:
@@ -43,12 +44,12 @@ def web_problem(link: str) -> str | None:
     return str(status) if status >= 400 else None
 
 
-def send(method: str, address: str) -> tuple[int, str]:
+def send(method: str, address: str, timeout: float) -> tuple[int, str]:
     """Send a request and follow redirects: the final status and the address that gave it."""
     headers = {"User-Agent": f"linkcheck/{version('linkcheck')}"}
     request = Request(address, headers=headers, method=method)
     try:
-        with opener().open(request, timeout=TIMEOUT) as response:
+        with opener().open(request, timeout=timeout) as response:
             return response.status, response.url
     except HTTPError as error:
         with error:
@@ -66,6 +67,9 @@ def describe(error: Exception) -> str:
         # The text of these can be whatever the server sent.
         return "malformed answer"
     reason = error.reason if isinstance(error, URLError) else error
+    if isinstance(reason, TimeoutError):
+        # Its own text differs with the step that took too long, and can be empty.
+        return "timed out"
     # `strerror` is the text of an OSError without its number.
     text = getattr(reason, "strerror", None) or str(reason) or type(reason).__name__
     return " ".join(text.split())
