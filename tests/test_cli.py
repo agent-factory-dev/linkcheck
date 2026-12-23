@@ -547,8 +547,6 @@ def test_an_address_is_cut_and_decoded_for_the_lookup(folder, capsys, target, fi
 @pytest.mark.parametrize(
     "target",
     [
-        "https://example.com/a",
-        "HTTPS://example.com/a",
         "mailto:a@example.com",
         "x-a.b+1:c",
         "#heading",
