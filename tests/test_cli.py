@@ -122,6 +122,42 @@ def test_a_backslash_escapes_punctuation_in_the_address(tmp_path, capsys, text, 
     assert capsys.readouterr().out == "".join(f"{page}: {target}\n" for target in targets)
 
 
+@pytest.mark.parametrize(
+    ("text", "targets"),
+    [
+        (
+            "[w](https://en.wikipedia.org/wiki/Python_(programming_language))",
+            ["https://en.wikipedia.org/wiki/Python_(programming_language)"],
+        ),
+        ("(see [a](b.md))", ["b.md"]),
+        ("[a](a_(b_(c_(d))).md)", ["a_(b_(c_(d))).md"]),
+        ('[a](a_(b).md "T")', ["a_(b).md"]),
+        ("[a](b.md (B))", ["b.md"]),
+        # An unclosed `(` makes no link.
+        ("[a](b(c.md)", []),
+        ("[a](b(c.md) [d](d.md)", ["d.md"]),
+        # An escaped parenthesis does not count for the balance.
+        (r"[a](b\(c.md) [d](d.md)", ["b(c.md", "d.md"]),
+        (r"[a](b(c\).md) [d](d.md)", ["d.md"]),
+        (r"[a](b(c\)d).md) [d](d.md)", ["b(c)d).md", "d.md"]),
+        # A `<!--` in the title of a link with such an address starts no comment.
+        (
+            '[x](x_(1).md "<!--") [a](a.md) <!-- c --> [b](b.md)',
+            ["x_(1).md", "a.md", "b.md"],
+        ),
+        # A comment that starts inside the parentheses is still a comment.
+        ('[x](x_(<!--).md "t") --> [b](b.md)', ["b.md"]),
+    ],
+)
+def test_balanced_parentheses_are_part_of_the_address(tmp_path, capsys, text, targets):
+    page = tmp_path / "page.md"
+    page.write_text(f"{text}\n", encoding="utf-8")
+
+    assert main([str(page)]) == 0
+
+    assert capsys.readouterr().out == "".join(f"{page}: {target}\n" for target in targets)
+
+
 @pytest.mark.parametrize("mark", string.punctuation)
 def test_each_punctuation_mark_can_be_escaped_in_the_address(tmp_path, capsys, mark):
     page = tmp_path / "page.md"
