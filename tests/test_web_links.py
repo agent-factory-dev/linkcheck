@@ -245,7 +245,7 @@ def test_links_and_files_after_a_timeout_are_still_checked(
     )
     assert captured.err == ""
     methods = ["HEAD", "GET"] if refused_head else ["HEAD"]
-    assert web.sent == [(method, slow) for method in methods] + [("HEAD", gone)] * 2
+    assert web.sent == [*((method, slow) for method in methods), ("HEAD", gone)]
 
 
 # The last one is a number, but more than a socket can wait.
@@ -289,6 +289,102 @@ def test_web_links_of_standard_input_are_checked(web, monkeypatch, capsys):
     assert main(["-"]) == 1
 
     assert capsys.readouterr().out == f"-:1: {PAGE}: 404\n"
+
+
+@pytest.fixture
+def two_files(tmp_path, monkeypatch):
+    """Write an a.md with two links and a b.md with one, to the addresses given."""
+    monkeypatch.chdir(tmp_path)
+
+    def write(first, second, third):
+        (tmp_path / "a.md").write_text(f"[a]({first})\n\n[b]({second})\n", encoding="utf-8")
+        (tmp_path / "b.md").write_text(f"[c]({third})\n", encoding="utf-8")
+
+    return write
+
+
+def test_an_address_in_three_places_of_two_files_is_requested_once(web, two_files, capsys):
+    web.answers = {PAGE: 200}
+    two_files(PAGE, PAGE, PAGE)
+
+    assert main(["a.md", "b.md"]) == 0
+
+    assert capsys.readouterr().out == ""
+    assert web.sent == [("HEAD", PAGE)]
+
+
+@pytest.mark.parametrize(
+    ("answer", "reason", "methods"),
+    [
+        (404, "404", ["HEAD"]),
+        ({"HEAD": 405, "GET": 404}, "404", ["HEAD", "GET"]),
+        (TimeoutError(), "timed out", ["HEAD"]),
+        (URLError(ConnectionRefusedError(61, "refused")), "refused", ["HEAD"]),
+    ],
+)
+def test_a_broken_address_is_checked_once_and_reported_at_each_place(
+    web, two_files, capsys, answer, reason, methods
+):
+    web.answers = {PAGE: answer}
+    two_files(PAGE, PAGE, PAGE)
+
+    assert main(["a.md", "b.md"]) == 1
+
+    assert capsys.readouterr().out == (
+        f"a.md:1: {PAGE}: {reason}\na.md:3: {PAGE}: {reason}\nb.md:1: {PAGE}: {reason}\n"
+    )
+    assert web.sent == [(method, PAGE) for method in methods]
+
+
+def test_addresses_that_differ_after_the_hash_share_a_request(web, two_files, capsys):
+    page = "https://example.com/a"
+    web.answers = {page: 404}
+    two_files(f"{page}#x", f"{page}#y", page)
+
+    assert main(["a.md", "b.md"]) == 1
+
+    assert capsys.readouterr().out == (
+        f"a.md:1: {page}#x: 404\na.md:3: {page}#y: 404\nb.md:1: {page}: 404\n"
+    )
+    assert web.sent == [("HEAD", page)]
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        "http://example.com/a?b=1&c=2",
+        "https://EXAMPLE.com/a?b=1&c=2",
+        "https://example.com/a/?b=1&c=2",
+        "https://example.com/a?c=2&b=1",
+    ],
+)
+def test_addresses_that_differ_before_the_hash_do_not_share_a_request(web, check, other):
+    address = "https://example.com/a?b=1&c=2"
+    web.answers = {address: 200, other: 404}
+
+    assert check(f"[a]({address}) [b]({other})\n") == (1, f"page.md:1: {other}: 404\n")
+    assert web.sent == [("HEAD", address), ("HEAD", other)]
+
+
+def test_standard_input_and_files_share_a_request(web, two_files, monkeypatch, capsys):
+    web.answers = {PAGE: 404}
+    two_files("#top", "#top", PAGE)
+    monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(f"[a]({PAGE})\n".encode())))
+
+    assert main(["-", "b.md"]) == 1
+
+    assert capsys.readouterr().out == f"-:1: {PAGE}: 404\nb.md:1: {PAGE}: 404\n"
+    assert web.sent == [("HEAD", PAGE)]
+
+
+def test_a_second_run_requests_the_address_again(web, check):
+    web.answers = {PAGE: 404}
+    assert check(f"[a]({PAGE})\n") == (1, f"page.md:1: {PAGE}: 404\n")
+
+    web.answers = {PAGE: 200}
+    assert check(f"[a]({PAGE})\n") == (0, "")
+
+    assert web.sent == [("HEAD", PAGE)] * 2
 
 
 # In the tests below `web` has no answers, so any request fails the test.
