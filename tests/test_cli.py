@@ -1177,7 +1177,7 @@ def test_help_describes_the_check_and_list(capsys):
 def no_web_check(monkeypatch):
     """Make the check of a web link fail the test."""
 
-    def fail(link):
+    def fail(link, timeout):
         pytest.fail(f"{link} was checked")
 
     monkeypatch.setattr("linkcheck.cli.web_problem", fail)

@@ -11,7 +11,6 @@ from urllib.response import addinfourl
 import pytest
 
 from linkcheck.cli import main
-from linkcheck.web import TIMEOUT
 
 PAGE = "https://example.com/page"
 
@@ -93,7 +92,10 @@ def test_a_link_answered_with_an_error_is_reported_with_the_status(web, check, s
         (URLError(ConnectionRefusedError(61, "Connection refused")), "Connection refused"),
         (URLError(TimeoutError("timed out")), "timed out"),
         (TimeoutError("timed out"), "timed out"),
-        (TimeoutError(), "TimeoutError"),
+        (TimeoutError(), "timed out"),
+        (TimeoutError(60, "Operation timed out"), "timed out"),
+        (URLError(TimeoutError(60, "Operation timed out")), "timed out"),
+        (OSError(), "OSError"),
         (
             URLError(ssl.SSLCertVerificationError(1, "certificate verify failed")),
             "certificate verify failed",
@@ -206,18 +208,57 @@ def test_after_a_redirect_the_get_goes_to_the_address_that_refused_head(web, che
     assert web.sent == [("HEAD", old), ("HEAD", PAGE), ("GET", PAGE)]
 
 
-def test_every_request_has_the_timeout_and_the_user_agent(web, check):
+@pytest.mark.parametrize(
+    ("options", "timeout"),
+    [([], 10), (["--timeout", "3"], 3), (["--timeout", "0.5"], 0.5)],
+)
+def test_every_request_has_the_timeout_and_the_user_agent(web, check, options, timeout):
     web.answers = {
         "https://example.com/old": (301, PAGE),
         PAGE: {"HEAD": 405, "GET": 200},
     }
 
-    check("[a](https://example.com/old)\n")
+    check("[a](https://example.com/old)\n", *options)
 
-    assert TIMEOUT == 10
-    assert [request.timeout for request in web.requests] == [TIMEOUT] * 3
+    assert [request.get_method() for request in web.requests] == ["HEAD", "HEAD", "GET"]
+    assert [request.timeout for request in web.requests] == [timeout] * 3
     agents = [request.get_header("User-agent") for request in web.requests]
     assert agents == [f"linkcheck/{version('linkcheck')}"] * 3
+
+
+@pytest.mark.parametrize("error", [TimeoutError(), URLError(TimeoutError())])
+@pytest.mark.parametrize("refused_head", [False, True])
+def test_links_and_files_after_a_timeout_are_still_checked(
+    web, tmp_path, monkeypatch, capsys, error, refused_head
+):
+    slow, gone = "https://example.com/slow", "https://example.com/gone"
+    web.answers = {slow: {"HEAD": 405, "GET": error} if refused_head else error, gone: 404}
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "a.md").write_text(f"[a]({slow})\n[b]({gone})\n", encoding="utf-8")
+    (tmp_path / "b.md").write_text(f"[c]({gone})\n", encoding="utf-8")
+
+    assert main(["--timeout", "3", "a.md", "b.md"]) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == (
+        f"a.md:1: {slow}: timed out\na.md:2: {gone}: 404\nb.md:1: {gone}: 404\n"
+    )
+    assert captured.err == ""
+    methods = ["HEAD", "GET"] if refused_head else ["HEAD"]
+    assert web.sent == [(method, slow) for method in methods] + [("HEAD", gone)] * 2
+
+
+# The last one is a number, but more than a socket can wait.
+@pytest.mark.parametrize("value", ["0", "-1", "soon", "nan", "inf", "", "1e300"])
+def test_a_timeout_that_cannot_be_used_is_refused(web, capsys, value):
+    with pytest.raises(SystemExit) as stop:
+        main(["--timeout", value, "page.md"])
+
+    assert stop.value.code == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "error: argument --timeout: must be a number of seconds" in captured.err
+    assert web.sent == []
 
 
 def test_an_address_is_encoded_for_the_request_and_printed_as_written(web, check):
@@ -280,3 +321,13 @@ def test_help_describes_the_web_check_and_offline(capsys):
     assert "web links that cannot be reached or answer with an error" in text
     offline = "make no web request: skip http and https links, still check files and headings"
     assert f"--offline {offline}" in text
+
+
+def test_help_describes_the_timeout_and_its_default(capsys):
+    with pytest.raises(SystemExit) as stop:
+        main(["--help"])
+
+    assert stop.value.code == 0
+    text = " ".join(capsys.readouterr().out.split())
+    assert "--timeout SECONDS how long to wait in each web request" in text
+    assert "(default: 10)" in text
