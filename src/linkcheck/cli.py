@@ -1,4 +1,5 @@
-"""The `linkcheck` command: list the inline links of markdown files."""
+"""The `linkcheck` command: report the relative links in markdown files that point to no file, and
+the web links that cannot be reached or answer with an error."""
 
 import argparse
 import os
@@ -8,6 +9,9 @@ import sys
 from importlib.metadata import version
 from pathlib import Path
 from typing import TextIO
+from urllib.parse import unquote
+
+from linkcheck.web import web_problem
 
 # A link's optional title: "title", 'title' or (title); a backslash escapes a delimiter in it.
 TITLE = r""""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\)"""
@@ -50,6 +54,9 @@ TITLED_LINK = (
     rf"({TITLE})(?={GAP}*+\))"
 )
 TITLED_LINK_OR_COMMENT = re.compile(rf"{TITLED_LINK}|{COMMENT}")
+# The start of an address that is not a relative path: a scheme (`https:`, `mailto:`) or a `/`.
+NOT_RELATIVE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:|/")
+WEB_LINK = re.compile(r"https?:", re.IGNORECASE)
 
 
 def drop_comments(text: str) -> str:
@@ -77,11 +84,38 @@ def find_links(text: str) -> list[str]:
     return [re.sub(escape, r"\1", target) for target in INLINE_LINK.findall(drop_comments(text))]
 
 
+def is_broken(link: str, folder: Path) -> bool:
+    """Whether a link is a relative path to a file or folder that does not exist in `folder`."""
+    if NOT_RELATIVE.match(link):
+        return False
+    # Cut before decoding: a `%23` or `%3F` is a part of the file name.
+    path = unquote(link.partition("#")[0].partition("?")[0])
+    if not path:
+        return False
+    # The `./` keeps a path that starts with an escaped `/` in the folder. `os.path.exists`, not
+    # `Path.exists`: on Python 3.12 that can raise for an address that cannot be a file name.
+    return not os.path.exists(os.path.join(folder, f"./{path}"))
+
+
+def find_problem(link: str, folder: Path, offline: bool) -> str | None:
+    """Why a link in a markdown file in `folder` is broken, or None when it is not."""
+    if WEB_LINK.match(link):
+        return None if offline else web_problem(link)
+    return "file not found" if is_broken(link, folder) else None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="linkcheck", description=__doc__)
     parser.add_argument("--version", action="version", version=f"%(prog)s {version('linkcheck')}")
-    parser.add_argument(
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--list", action="store_true", help="print every link and check none")
+    output.add_argument(
         "--count", action="store_true", help="print how many links each file has, not the links"
+    )
+    parser.add_argument(
+        "--offline",
+        action="store_true",
+        help="make no web request: skip http and https links and check only the files",
     )
     parser.add_argument("files", nargs="+", help="markdown files to read; - reads standard input")
     args = parser.parse_args(argv)
@@ -104,7 +138,7 @@ def send_to_devnull(stream: TextIO) -> None:
 
 
 def print_links(args: argparse.Namespace) -> int:
-    """Print the links of each file, or their number, and return the exit code."""
+    """Print the broken links of each file, or all links or their number; return the exit code."""
     status = 0
     for name in args.files:
         path = Path(name)
@@ -131,5 +165,12 @@ def print_links(args: argparse.Namespace) -> int:
             print(f"{path}: {len(links)}")
             continue
         for link in links:
-            print(f"{path}: {link}")
+            if args.list:
+                print(f"{path}: {link}")
+                continue
+            # For `-` the parent is `.`, the current folder.
+            problem = find_problem(link, path.parent, args.offline)
+            if problem is not None:
+                print(f"{path}: {link}: {problem}")
+                status = 1
     return status

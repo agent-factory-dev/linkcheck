@@ -18,7 +18,7 @@ def test_lists_the_links_of_a_file(tmp_path, capsys):
     page = tmp_path / "page.md"
     page.write_text("See [a](https://example.com/a) and [b](docs/b.md).\n", encoding="utf-8")
 
-    assert main([str(page)]) == 0
+    assert main(["--list", str(page)]) == 0
 
     assert capsys.readouterr().out == f"{page}: https://example.com/a\n{page}: docs/b.md\n"
 
@@ -34,7 +34,7 @@ def test_lists_a_link_with_a_title_by_its_target_only(tmp_path, capsys, title):
         encoding="utf-8",
     )
 
-    assert main([str(page)]) == 0
+    assert main(["--list", str(page)]) == 0
 
     assert capsys.readouterr().out == (
         f"{page}: https://a.example\n{page}: https://b.example\n{page}: docs/c.md\n"
@@ -49,7 +49,7 @@ def test_spaces_around_the_address_are_not_part_of_it(tmp_path, capsys, link):
     page = tmp_path / "page.md"
     page.write_text(f"[one](1.md) and {link} and [two](2.md)\n", encoding="utf-8")
 
-    assert main([str(page)]) == 0
+    assert main(["--list", str(page)]) == 0
 
     assert capsys.readouterr().out == f"{page}: 1.md\n{page}: b.md\n{page}: 2.md\n"
 
@@ -70,7 +70,7 @@ def test_an_escaped_bracket_does_not_start_a_link(tmp_path, capsys, text, target
     page = tmp_path / "page.md"
     page.write_text(f"{text}\n", encoding="utf-8")
 
-    assert main([str(page)]) == 0
+    assert main(["--list", str(page)]) == 0
 
     assert capsys.readouterr().out == "".join(f"{page}: {target}\n" for target in targets)
 
@@ -91,7 +91,7 @@ def test_an_escaped_bracket_does_not_end_the_link_text(tmp_path, capsys, text, t
     page = tmp_path / "page.md"
     page.write_text(text, encoding="utf-8")
 
-    assert main([str(page)]) == 0
+    assert main(["--list", str(page)]) == 0
 
     assert capsys.readouterr().out == "".join(f"{page}: {target}\n" for target in targets)
 
@@ -117,7 +117,7 @@ def test_a_backslash_escapes_punctuation_in_the_address(tmp_path, capsys, text, 
     page = tmp_path / "page.md"
     page.write_text(f"{text}\n", encoding="utf-8")
 
-    assert main([str(page)]) == 0
+    assert main(["--list", str(page)]) == 0
 
     assert capsys.readouterr().out == "".join(f"{page}: {target}\n" for target in targets)
 
@@ -163,7 +163,7 @@ def test_each_punctuation_mark_can_be_escaped_in_the_address(tmp_path, capsys, m
     page = tmp_path / "page.md"
     page.write_text(f"[a](a\\{mark}b.md)\n", encoding="utf-8")
 
-    assert main([str(page)]) == 0
+    assert main(["--list", str(page)]) == 0
 
     assert capsys.readouterr().out == f"{page}: a{mark}b.md\n"
 
@@ -191,7 +191,7 @@ def test_links_in_html_comments_are_not_listed(tmp_path, capsys, text, targets):
     page = tmp_path / "page.md"
     page.write_text(f"{text}\n", encoding="utf-8")
 
-    assert main([str(page)]) == 0
+    assert main(["--list", str(page)]) == 0
 
     assert capsys.readouterr().out == "".join(f"{page}: {target}\n" for target in targets)
 
@@ -224,7 +224,7 @@ def test_a_comment_opener_in_a_link_title_is_title_text(tmp_path, capsys, text, 
     page = tmp_path / "page.md"
     page.write_text(f"{text}\n", encoding="utf-8")
 
-    assert main([str(page)]) == 0
+    assert main(["--list", str(page)]) == 0
 
     assert capsys.readouterr().out == "".join(f"{page}: {target}\n" for target in targets)
 
@@ -244,7 +244,7 @@ def test_a_comment_opener_outside_a_link_title_starts_a_comment(tmp_path, capsys
     page = tmp_path / "page.md"
     page.write_text(f"{text}\n", encoding="utf-8")
 
-    assert main([str(page)]) == 0
+    assert main(["--list", str(page)]) == 0
 
     assert capsys.readouterr().out == "".join(f"{page}: {target}\n" for target in targets)
 
@@ -284,7 +284,7 @@ def test_a_file_without_links_prints_nothing_without_count(tmp_path, capsys):
     page = tmp_path / "page.md"
     page.write_text("No links here.\n", encoding="utf-8")
 
-    assert main([str(page)]) == 0
+    assert main(["--list", str(page)]) == 0
 
     assert capsys.readouterr().out == ""
 
@@ -337,7 +337,7 @@ def test_a_missing_file_is_named_and_the_other_files_are_still_read(tmp_path, ca
     last = tmp_path / "last.md"
     last.write_text("[b](b.md)\n", encoding="utf-8")
 
-    assert main([str(first), str(missing), str(last)]) == 1
+    assert main(["--list", str(first), str(missing), str(last)]) == 1
 
     captured = capsys.readouterr()
     assert captured.out == f"{first}: a.md\n{last}: b.md\n"
@@ -369,7 +369,7 @@ def stdin(monkeypatch):
 def test_a_dash_reads_standard_input(stdin, capsys):
     stdin("[b](b.md)")
 
-    assert main(["-"]) == 0
+    assert main(["--list", "-"]) == 0
 
     assert capsys.readouterr().out == "-: b.md\n"
 
@@ -377,7 +377,7 @@ def test_a_dash_reads_standard_input(stdin, capsys):
 def test_standard_input_is_read_as_utf_8(stdin, capsys):
     stdin("[café](café.md)\n")
 
-    assert main(["-"]) == 0
+    assert main(["--list", "-"]) == 0
 
     assert capsys.readouterr().out == "-: café.md\n"
 
@@ -387,7 +387,7 @@ def test_a_dash_after_a_file_name_is_read_after_it(tmp_path, stdin, capsys):
     page.write_text("[a](a.md)\n", encoding="utf-8")
     stdin("[b](b.md)\n")
 
-    assert main([str(page), "-"]) == 0
+    assert main(["--list", str(page), "-"]) == 0
 
     assert capsys.readouterr().out == f"{page}: a.md\n-: b.md\n"
 
@@ -399,7 +399,7 @@ def test_a_dash_between_file_names_is_read_in_its_turn(tmp_path, stdin, capsys):
     last.write_text("[c](c.md)\n", encoding="utf-8")
     stdin("[b](b.md)\n")
 
-    assert main([str(first), "-", str(last)]) == 0
+    assert main(["--list", str(first), "-", str(last)]) == 0
 
     assert capsys.readouterr().out == f"{first}: a.md\n-: b.md\n{last}: c.md\n"
 
@@ -418,7 +418,10 @@ def test_stops_quietly_when_the_reader_closes_a_long_output(tmp_path):
     page.write_text("".join(f"[a](missing-{i}.md)\n" for i in range(60_000)), encoding="utf-8")
 
     with subprocess.Popen(
-        [LINKCHECK, page], stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8"
+        [LINKCHECK, "--list", page],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        encoding="utf-8",
     ) as process:
         first_line = process.stdout.readline()
         process.stdout.close()
@@ -429,7 +432,7 @@ def test_stops_quietly_when_the_reader_closes_a_long_output(tmp_path):
     assert process.returncode == 1
 
 
-@pytest.mark.parametrize("options", [[], ["--count"]])
+@pytest.mark.parametrize("options", [[], ["--list"], ["--count"]])
 def test_stops_quietly_when_the_reader_is_gone_before_a_short_output(tmp_path, options):
     page = tmp_path / "page.md"
     page.write_text("[a](a.md)\n", encoding="utf-8")
@@ -465,7 +468,7 @@ def test_all_links_are_listed_when_only_the_reader_of_stderr_is_gone(tmp_path, n
 
     try:
         result = subprocess.run(
-            [LINKCHECK, *names],
+            [LINKCHECK, "--list", *names],
             cwd=tmp_path,
             stdout=subprocess.PIPE,
             stderr=write_end,
@@ -476,3 +479,185 @@ def test_all_links_are_listed_when_only_the_reader_of_stderr_is_gone(tmp_path, n
 
     assert result.stdout == "".join(lines.get(name, "") for name in names)
     assert result.returncode == 1
+
+
+@pytest.fixture
+def folder(tmp_path, monkeypatch):
+    """The current folder of the test, empty at the start."""
+    monkeypatch.chdir(tmp_path)
+    return tmp_path
+
+
+def test_a_link_to_a_missing_file_is_reported(folder, capsys):
+    (folder / "page.md").write_text("[a](docs/missing.md)\n", encoding="utf-8")
+
+    assert main(["page.md"]) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == "page.md: docs/missing.md: file not found\n"
+    assert captured.err == ""
+
+
+def test_only_broken_links_are_reported_each_time_they_appear(folder, capsys):
+    (folder / "b.md").write_text("", encoding="utf-8")
+    (folder / "page.md").write_text("[x](x.md) [b](b.md) [y](y.md)\n[x](x.md)\n", encoding="utf-8")
+
+    assert main(["page.md"]) == 1
+
+    assert capsys.readouterr().out == (
+        "page.md: x.md: file not found\n"
+        "page.md: y.md: file not found\n"
+        "page.md: x.md: file not found\n"
+    )
+
+
+@pytest.mark.parametrize("target", ["docs/b.md", "./docs/b.md", "docs", "docs/", "docs/../docs"])
+def test_a_link_to_an_existing_file_or_folder_prints_nothing(folder, capsys, target):
+    (folder / "docs").mkdir()
+    (folder / "docs" / "b.md").write_text("", encoding="utf-8")
+    (folder / "page.md").write_text(f"[a]({target})\n", encoding="utf-8")
+
+    assert main(["page.md"]) == 0
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
+
+
+@pytest.mark.parametrize("absolute", [False, True])
+def test_links_are_looked_up_from_the_folder_of_the_markdown_file(folder, capsys, absolute):
+    (folder / "docs").mkdir()
+    (folder / "docs" / "beside.md").write_text("", encoding="utf-8")
+    (folder / "current.md").write_text("", encoding="utf-8")
+    text = "[a](beside.md) [b](current.md) [c](../current.md)\n"
+    (folder / "docs" / "page.md").write_text(text, encoding="utf-8")
+    name = str(folder / "docs" / "page.md") if absolute else "docs/page.md"
+
+    assert main([name]) == 1
+
+    assert capsys.readouterr().out == f"{name}: current.md: file not found\n"
+
+
+def test_links_of_standard_input_are_looked_up_from_the_current_folder(folder, stdin, capsys):
+    (folder / "docs").mkdir()
+    (folder / "docs" / "b.md").write_text("", encoding="utf-8")
+    stdin("[a](docs/b.md) [b](b.md)\n")
+
+    assert main(["-"]) == 1
+
+    assert capsys.readouterr().out == "-: b.md: file not found\n"
+
+
+@pytest.mark.parametrize("exists", [True, False])
+@pytest.mark.parametrize(
+    ("target", "file"),
+    [
+        ("docs/my%20file.md", "docs/my file.md"),
+        ("docs/caf%C3%A9.md", "docs/café.md"),
+        ("docs/b.md#heading", "docs/b.md"),
+        ("docs/b.md?query", "docs/b.md"),
+        ("docs/b.md?query#heading", "docs/b.md"),
+        ("docs/b.md#heading?query", "docs/b.md"),
+        # Cut first, then decode: an escaped `#` or `?` is a part of the file name.
+        ("docs/a%23b.md", "docs/a#b.md"),
+        ("docs/a%3Fb.md#heading", "docs/a?b.md"),
+        # Decoded once only.
+        ("docs/a%2520b.md", "docs/a%20b.md"),
+        # An escaped `/` at the start does not make it a path from the root.
+        ("%2Fdocs/b.md", "docs/b.md"),
+    ],
+)
+def test_an_address_is_cut_and_decoded_for_the_lookup(folder, capsys, target, file, exists):
+    (folder / "docs").mkdir()
+    if exists:
+        (folder / file).write_text("", encoding="utf-8")
+    (folder / "page.md").write_text(f"[a]({target})\n", encoding="utf-8")
+
+    assert main(["page.md"]) == (0 if exists else 1)
+
+    # The address is shown as it is written.
+    expected = "" if exists else f"page.md: {target}: file not found\n"
+    assert capsys.readouterr().out == expected
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "mailto:a@example.com",
+        "x-a.b+1:c",
+        "#heading",
+        "?query",
+        "?query#heading",
+        "/missing.md",
+        "//example.com/a",
+    ],
+)
+def test_links_that_are_not_relative_paths_are_not_reported(folder, capsys, target):
+    (folder / "page.md").write_text(f"[a]({target})\n", encoding="utf-8")
+
+    assert main(["page.md"]) == 0
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
+
+
+@pytest.mark.parametrize("target", ["1a:b.md", "docs/a:b.md", "b.md#a:b"])
+def test_a_colon_without_a_scheme_before_it_is_part_of_a_path(folder, capsys, target):
+    (folder / "page.md").write_text(f"[a]({target})\n", encoding="utf-8")
+
+    assert main(["page.md"]) == 1
+
+    assert capsys.readouterr().out == f"page.md: {target}: file not found\n"
+
+
+@pytest.mark.parametrize("target", ["a%00b.md", "a" * 5000, "a%FFb.md"])
+def test_an_address_that_cannot_be_a_file_name_is_not_found(folder, capsys, target):
+    (folder / "page.md").write_text(f"[a]({target}) [b](b.md)\n", encoding="utf-8")
+
+    assert main(["page.md"]) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == f"page.md: {target}: file not found\npage.md: b.md: file not found\n"
+    assert captured.err == ""
+
+
+def test_a_missing_input_file_does_not_stop_the_check_of_the_others(folder, capsys):
+    (folder / "first.md").write_text("[a](a.md)\n", encoding="utf-8")
+    (folder / "last.md").write_text("[b](b.md)\n", encoding="utf-8")
+
+    assert main(["first.md", "missing.md", "last.md"]) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == "first.md: a.md: file not found\nlast.md: b.md: file not found\n"
+    assert captured.err == "linkcheck: missing.md: no such file\n"
+
+
+@pytest.mark.parametrize("names", [["missing.md", "good.md"], ["broken.md", "good.md"]])
+def test_a_good_file_after_a_failure_does_not_reset_the_exit_code(folder, names):
+    (folder / "broken.md").write_text("[a](a.md)\n", encoding="utf-8")
+    (folder / "good.md").write_text("[a](good.md)\n", encoding="utf-8")
+
+    assert main(names) == 1
+
+
+def test_list_and_count_together_are_a_usage_error(folder, capsys):
+    (folder / "page.md").write_text("[a](a.md)\n", encoding="utf-8")
+
+    with pytest.raises(SystemExit) as stop:
+        main(["--list", "--count", "page.md"])
+
+    assert stop.value.code == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "not allowed with argument" in captured.err
+
+
+def test_help_describes_the_check_and_list(capsys):
+    with pytest.raises(SystemExit) as stop:
+        main(["--help"])
+
+    assert stop.value.code == 0
+    text = " ".join(capsys.readouterr().out.split())
+    assert "report the relative links in markdown files" in text
+    assert "print every link and check none" in text
