@@ -3,6 +3,7 @@
 import argparse
 import os
 import re
+import string
 import sys
 from importlib.metadata import version
 from pathlib import Path
@@ -14,7 +15,10 @@ TITLE = r""""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\)"""
 UNESCAPED = r"(?<!\\)(?:\\\\)*"
 # A link's text; a backslash escapes a `]` in it. `[\s\S]`, not `.`: a backslash can end a line.
 TEXT = r"(?:\\[\s\S]|[^\]\\])*"
-INLINE_LINK = re.compile(rf"{UNESCAPED}\[{TEXT}\]\(\s*([^)\s]+)(?:\s+(?:{TITLE}))?\s*\)")
+# One character of a link's address; a backslash escapes an ASCII punctuation mark in it. Repeat it
+# with a possessive `++`: it never goes back to read the backslash of an escaped `)` as itself.
+ADDRESS_CHAR = rf"(?:\\[{re.escape(string.punctuation)}]|[^)\s])"
+INLINE_LINK = re.compile(rf"{UNESCAPED}\[{TEXT}\]\(\s*({ADDRESS_CHAR}++)(?:\s+(?:{TITLE}))?\s*\)")
 # An HTML comment, over any number of lines; one that is never closed does not match.
 # `<!-->` and `<!--->` are whole comments too.
 COMMENT = rf"{UNESCAPED}<!--(?:-?>|[\s\S]*?-->)"
@@ -24,7 +28,7 @@ GAP = rf"(?:\s|{COMMENT})"
 # they never go back into it to read it as text.
 TITLED_LINK = (
     rf"({UNESCAPED}\[(?:{COMMENT}|\\[\s\S]|[^\]\\])*+\]"
-    rf"\({GAP}*+(?:(?!{COMMENT})[^)\s])++{GAP}++)"
+    rf"\({GAP}*+(?:(?!{COMMENT}){ADDRESS_CHAR})++{GAP}++)"
     rf"({TITLE})(?={GAP}*+\))"
 )
 TITLED_LINK_OR_COMMENT = re.compile(rf"{TITLED_LINK}|{COMMENT}")
@@ -49,9 +53,10 @@ def drop_comments(text: str) -> str:
 def find_links(text: str) -> list[str]:
     """The targets of the inline links (`[text](target "title")`, title optional), in order.
 
-    Links in HTML comments are left out.
+    Links in HTML comments are left out. A target is without the backslashes that escape in it.
     """
-    return INLINE_LINK.findall(drop_comments(text))
+    escape = rf"\\([{re.escape(string.punctuation)}])"
+    return [re.sub(escape, r"\1", target) for target in INLINE_LINK.findall(drop_comments(text))]
 
 
 def main(argv: list[str] | None = None) -> int:
