@@ -20,7 +20,7 @@ def test_lists_the_links_of_a_file(tmp_path, capsys):
 
     assert main(["--list", str(page)]) == 0
 
-    assert capsys.readouterr().out == f"{page}: https://example.com/a\n{page}: docs/b.md\n"
+    assert capsys.readouterr().out == f"{page}:1: https://example.com/a\n{page}:1: docs/b.md\n"
 
 
 @pytest.mark.parametrize(
@@ -37,7 +37,7 @@ def test_lists_a_link_with_a_title_by_its_target_only(tmp_path, capsys, title):
     assert main(["--list", str(page)]) == 0
 
     assert capsys.readouterr().out == (
-        f"{page}: https://a.example\n{page}: https://b.example\n{page}: docs/c.md\n"
+        f"{page}:1: https://a.example\n{page}:1: https://b.example\n{page}:1: docs/c.md\n"
     )
 
 
@@ -51,7 +51,7 @@ def test_spaces_around_the_address_are_not_part_of_it(tmp_path, capsys, link):
 
     assert main(["--list", str(page)]) == 0
 
-    assert capsys.readouterr().out == f"{page}: 1.md\n{page}: b.md\n{page}: 2.md\n"
+    assert capsys.readouterr().out == f"{page}:1: 1.md\n{page}:1: b.md\n{page}:1: 2.md\n"
 
 
 @pytest.mark.parametrize(
@@ -72,28 +72,28 @@ def test_an_escaped_bracket_does_not_start_a_link(tmp_path, capsys, text, target
 
     assert main(["--list", str(page)]) == 0
 
-    assert capsys.readouterr().out == "".join(f"{page}: {target}\n" for target in targets)
+    assert capsys.readouterr().out == "".join(f"{page}:1: {target}\n" for target in targets)
 
 
 @pytest.mark.parametrize(
-    ("text", "targets"),
+    ("text", "links"),
     [
         (r"[a\](a.md)", []),
-        (r"[a \] b](b.md)", ["b.md"]),
-        (r"[a\\](b.md)", ["b.md"]),
+        (r"[a \] b](b.md)", ["1: b.md"]),
+        (r"[a\\](b.md)", ["1: b.md"]),
         (r"[a\\\](a.md)", []),
-        (r"[a\](a.md) [b](b.md)", ["b.md"]),
+        (r"[a\](a.md) [b](b.md)", ["1: b.md"]),
         # A backslash at the end of a line is a hard line break, not an escape.
-        ("[a\\\nb](b.md)", ["b.md"]),
+        ("[a\\\nb](b.md)", ["2: b.md"]),
     ],
 )
-def test_an_escaped_bracket_does_not_end_the_link_text(tmp_path, capsys, text, targets):
+def test_an_escaped_bracket_does_not_end_the_link_text(tmp_path, capsys, text, links):
     page = tmp_path / "page.md"
     page.write_text(text, encoding="utf-8")
 
     assert main(["--list", str(page)]) == 0
 
-    assert capsys.readouterr().out == "".join(f"{page}: {target}\n" for target in targets)
+    assert capsys.readouterr().out == "".join(f"{page}:{link}\n" for link in links)
 
 
 @pytest.mark.parametrize(
@@ -119,7 +119,7 @@ def test_a_backslash_escapes_punctuation_in_the_address(tmp_path, capsys, text, 
 
     assert main(["--list", str(page)]) == 0
 
-    assert capsys.readouterr().out == "".join(f"{page}: {target}\n" for target in targets)
+    assert capsys.readouterr().out == "".join(f"{page}:1: {target}\n" for target in targets)
 
 
 @pytest.mark.parametrize(
@@ -155,7 +155,7 @@ def test_balanced_parentheses_are_part_of_the_address(tmp_path, capsys, text, ta
 
     assert main(["--list", str(page)]) == 0
 
-    assert capsys.readouterr().out == "".join(f"{page}: {target}\n" for target in targets)
+    assert capsys.readouterr().out == "".join(f"{page}:1: {target}\n" for target in targets)
 
 
 @pytest.mark.parametrize("mark", string.punctuation)
@@ -165,7 +165,7 @@ def test_each_punctuation_mark_can_be_escaped_in_the_address(tmp_path, capsys, m
 
     assert main(["--list", str(page)]) == 0
 
-    assert capsys.readouterr().out == f"{page}: a{mark}b.md\n"
+    assert capsys.readouterr().out == f"{page}:1: a{mark}b.md\n"
 
 
 @pytest.mark.parametrize(
@@ -194,7 +194,7 @@ def test_a_character_reference_in_the_address_is_decoded(tmp_path, capsys, writt
 
     assert main(["--list", str(page)]) == 0
 
-    assert capsys.readouterr().out == f"{page}: {target}\n{page}: b.md\n"
+    assert capsys.readouterr().out == f"{page}:1: {target}\n{page}:1: b.md\n"
 
 
 @pytest.mark.parametrize(
@@ -226,7 +226,7 @@ def test_what_is_not_a_reference_to_a_printable_character_is_kept(tmp_path, caps
 
     assert main(["--list", str(page)]) == 0
 
-    assert capsys.readouterr().out == f"{page}: {target}\n"
+    assert capsys.readouterr().out == f"{page}:1: {target}\n"
 
 
 @pytest.mark.parametrize(
@@ -242,68 +242,71 @@ def test_an_escaped_character_reference_is_not_decoded(tmp_path, capsys, written
 
     assert main(["--list", str(page)]) == 0
 
-    assert capsys.readouterr().out == f"{page}: {target}\n"
+    assert capsys.readouterr().out == f"{page}:1: {target}\n"
 
 
 @pytest.mark.parametrize(
-    ("text", "targets"),
+    ("text", "links"),
     [
-        ("[one](1.md) <!-- [old](old.md) --> [two](2.md)", ["1.md", "2.md"]),
-        ("[one](1.md)\n<!--\n[old](old.md)\n[older](older.md)\n-->\n[two](2.md)", ["1.md", "2.md"]),
+        ("[one](1.md) <!-- [old](old.md) --> [two](2.md)", ["1: 1.md", "1: 2.md"]),
+        (
+            "[one](1.md)\n<!--\n[old](old.md)\n[older](older.md)\n-->\n[two](2.md)",
+            ["1: 1.md", "6: 2.md"],
+        ),
         (
             "[one](1.md) <!-- [x](x.md) --> [two](2.md)\n<!-- [y](y.md)\n--> [three](3.md)",
-            ["1.md", "2.md", "3.md"],
+            ["1: 1.md", "1: 2.md", "3: 3.md"],
         ),
-        ("[text]<!-- not a link -->(a.md) [b](b.md)", ["b.md"]),
-        (r"\<!-- [shown](a.md) --> [b](b.md)", ["a.md", "b.md"]),
-        ("[one](1.md) <!-- [two](2.md)", ["1.md", "2.md"]),
+        ("[text]<!-- not a link -->(a.md) [b](b.md)", ["1: b.md"]),
+        (r"\<!-- [shown](a.md) --> [b](b.md)", ["1: a.md", "1: b.md"]),
+        ("[one](1.md) <!-- [two](2.md)", ["1: 1.md", "1: 2.md"]),
         # `<!-->` and `<!--->` are whole comments, with nothing in them.
-        ("<!--> [a](a.md) <!-- [x](x.md) --> [b](b.md)", ["a.md", "b.md"]),
-        ("<!---> [a](a.md) <!-- [x](x.md) --> [b](b.md)", ["a.md", "b.md"]),
-        ("<!-->\n[a](a.md)\n<!--\n[x](x.md)\n-->\n[b](b.md)", ["a.md", "b.md"]),
-        ("<!----> [a](a.md) <!-- [x](x.md) --> [b](b.md)", ["a.md", "b.md"]),
+        ("<!--> [a](a.md) <!-- [x](x.md) --> [b](b.md)", ["1: a.md", "1: b.md"]),
+        ("<!---> [a](a.md) <!-- [x](x.md) --> [b](b.md)", ["1: a.md", "1: b.md"]),
+        ("<!-->\n[a](a.md)\n<!--\n[x](x.md)\n-->\n[b](b.md)", ["2: a.md", "6: b.md"]),
+        ("<!----> [a](a.md) <!-- [x](x.md) --> [b](b.md)", ["1: a.md", "1: b.md"]),
     ],
 )
-def test_links_in_html_comments_are_not_listed(tmp_path, capsys, text, targets):
+def test_links_in_html_comments_are_not_listed(tmp_path, capsys, text, links):
     page = tmp_path / "page.md"
     page.write_text(f"{text}\n", encoding="utf-8")
 
     assert main(["--list", str(page)]) == 0
 
-    assert capsys.readouterr().out == "".join(f"{page}: {target}\n" for target in targets)
+    assert capsys.readouterr().out == "".join(f"{page}:{link}\n" for link in links)
 
 
 @pytest.mark.parametrize(
-    ("text", "targets"),
+    ("text", "links"),
     [
         (
             '[x](x.md "<!--") [a](a.md) <!-- [old](old.md) --> [b](b.md)',
-            ["x.md", "a.md", "b.md"],
+            ["1: x.md", "1: a.md", "1: b.md"],
         ),
         (
             "[x](x.md '<!--') [a](a.md) <!-- [old](old.md) --> [b](b.md)",
-            ["x.md", "a.md", "b.md"],
+            ["1: x.md", "1: a.md", "1: b.md"],
         ),
         (
             "[x](x.md (<!--)) [a](a.md) <!-- [old](old.md) --> [b](b.md)",
-            ["x.md", "a.md", "b.md"],
+            ["1: x.md", "1: a.md", "1: b.md"],
         ),
-        ('[x](x.md "<!--") [y](y.md "-->")', ["x.md", "y.md"]),
-        ('[x](x.md "<!--")\n[a](a.md)\n<!-- note -->', ["x.md", "a.md"]),
+        ('[x](x.md "<!--") [y](y.md "-->")', ["1: x.md", "1: y.md"]),
+        ('[x](x.md "<!--")\n[a](a.md)\n<!-- note -->', ["1: x.md", "2: a.md"]),
         # The escaped `)` does not end the address, so the title is still a title.
-        (r'[x](x\).md "<!--") [a](a.md) <!-- c -->', ["x).md", "a.md"]),
+        (r'[x](x\).md "<!--") [a](a.md) <!-- c -->', ["1: x).md", "1: a.md"]),
         # Real comments in the link itself, before and after its title.
-        ('[x <!-- ] --> y](x.md "<!--") [a](a.md) <!-- c -->', ["x.md", "a.md"]),
-        ('[x](<!-- c --> x.md <!-- c --> "<!--" <!-- c -->) [a](a.md)', ["x.md", "a.md"]),
+        ('[x <!-- ] --> y](x.md "<!--") [a](a.md) <!-- c -->', ["1: x.md", "1: a.md"]),
+        ('[x](<!-- c --> x.md <!-- c --> "<!--" <!-- c -->) [a](a.md)', ["1: x.md", "1: a.md"]),
     ],
 )
-def test_a_comment_opener_in_a_link_title_is_title_text(tmp_path, capsys, text, targets):
+def test_a_comment_opener_in_a_link_title_is_title_text(tmp_path, capsys, text, links):
     page = tmp_path / "page.md"
     page.write_text(f"{text}\n", encoding="utf-8")
 
     assert main(["--list", str(page)]) == 0
 
-    assert capsys.readouterr().out == "".join(f"{page}: {target}\n" for target in targets)
+    assert capsys.readouterr().out == "".join(f"{page}:{link}\n" for link in links)
 
 
 @pytest.mark.parametrize(
@@ -323,7 +326,56 @@ def test_a_comment_opener_outside_a_link_title_starts_a_comment(tmp_path, capsys
 
     assert main(["--list", str(page)]) == 0
 
-    assert capsys.readouterr().out == "".join(f"{page}: {target}\n" for target in targets)
+    assert capsys.readouterr().out == "".join(f"{page}:1: {target}\n" for target in targets)
+
+
+def test_a_link_is_printed_with_its_line(tmp_path, capsys):
+    page = tmp_path / "page.md"
+    page.write_text("\n" * 11 + "[b](b.md)\n", encoding="utf-8")
+
+    assert main(["--list", str(page)]) == 0
+    assert capsys.readouterr().out == f"{page}:12: b.md\n"
+    assert main([str(page)]) == 1
+    assert capsys.readouterr().out == f"{page}:12: b.md: file not found\n"
+
+
+def test_links_to_the_same_address_have_their_own_lines(tmp_path, capsys):
+    page = tmp_path / "page.md"
+    page.write_text("# Page\n\n[b](b.md)\n\nText\n[again](b.md)\n", encoding="utf-8")
+
+    assert main(["--list", str(page)]) == 0
+
+    assert capsys.readouterr().out == f"{page}:3: b.md\n{page}:6: b.md\n"
+
+
+@pytest.mark.parametrize(
+    ("text", "links"),
+    [
+        # A comment on its own, on lines 1 to 3.
+        ("<!--\nnote\n-->\n[b](b.md)", ["4: b.md"]),
+        (
+            "<!-- one\n--> [a](a.md) <!--\n\n--> [b](b.md)\n[c](c.md)",
+            ["2: a.md", "4: b.md", "5: c.md"],
+        ),
+        # The line of a link is the one on which its address starts.
+        ("[a\nb](b.md)\n[c](c.md)", ["2: b.md", "3: c.md"]),
+        ("[a](\nb.md\n)\n[c](c.md)", ["2: b.md", "4: c.md"]),
+        # A comment in a link without a title, and in links with one: before and after the address.
+        ("[a <!--\n\n--> b](b.md) [c](c.md)", ["3: b.md", "3: c.md"]),
+        ('[a <!--\n\n--> b](b.md "T")\n[c](c.md)', ["3: b.md", "4: c.md"]),
+        ('[a](<!--\n--> b.md <!--\n\n--> "T")\n[c](c.md)', ["2: b.md", "5: c.md"]),
+        ('[a](b.md "T" <!--\n-->)\n[c](c.md)', ["1: b.md", "3: c.md"]),
+        # A title over two lines, with a `<!--` that starts no comment.
+        ('[a](b.md "<!--\n-->")\n[c](c.md)', ["1: b.md", "3: c.md"]),
+    ],
+)
+def test_the_line_is_right_when_links_and_comments_span_lines(tmp_path, capsys, text, links):
+    page = tmp_path / "page.md"
+    page.write_text(f"{text}\n", encoding="utf-8")
+
+    assert main(["--list", str(page)]) == 0
+
+    assert capsys.readouterr().out == "".join(f"{page}:{link}\n" for link in links)
 
 
 def test_count_prints_the_number_of_links(tmp_path, capsys):
@@ -417,7 +469,7 @@ def test_a_missing_file_is_named_and_the_other_files_are_still_read(tmp_path, ca
     assert main(["--list", str(first), str(missing), str(last)]) == 1
 
     captured = capsys.readouterr()
-    assert captured.out == f"{first}: a.md\n{last}: b.md\n"
+    assert captured.out == f"{first}:1: a.md\n{last}:1: b.md\n"
     assert captured.err == f"linkcheck: {missing}: no such file\n"
 
 
@@ -448,7 +500,16 @@ def test_a_dash_reads_standard_input(stdin, capsys):
 
     assert main(["--list", "-"]) == 0
 
-    assert capsys.readouterr().out == "-: b.md\n"
+    assert capsys.readouterr().out == "-:1: b.md\n"
+
+
+@pytest.mark.parametrize("line_end", ["\n", "\r\n"])
+def test_a_link_of_standard_input_is_printed_with_its_line(stdin, capsys, line_end):
+    stdin(line_end * 11 + f"[b](b.md){line_end}")
+
+    assert main(["--list", "-"]) == 0
+
+    assert capsys.readouterr().out == "-:12: b.md\n"
 
 
 def test_standard_input_is_read_as_utf_8(stdin, capsys):
@@ -456,7 +517,7 @@ def test_standard_input_is_read_as_utf_8(stdin, capsys):
 
     assert main(["--list", "-"]) == 0
 
-    assert capsys.readouterr().out == "-: café.md\n"
+    assert capsys.readouterr().out == "-:1: café.md\n"
 
 
 def test_a_dash_after_a_file_name_is_read_after_it(tmp_path, stdin, capsys):
@@ -466,7 +527,7 @@ def test_a_dash_after_a_file_name_is_read_after_it(tmp_path, stdin, capsys):
 
     assert main(["--list", str(page), "-"]) == 0
 
-    assert capsys.readouterr().out == f"{page}: a.md\n-: b.md\n"
+    assert capsys.readouterr().out == f"{page}:1: a.md\n-:1: b.md\n"
 
 
 def test_a_dash_between_file_names_is_read_in_its_turn(tmp_path, stdin, capsys):
@@ -478,7 +539,7 @@ def test_a_dash_between_file_names_is_read_in_its_turn(tmp_path, stdin, capsys):
 
     assert main(["--list", str(first), "-", str(last)]) == 0
 
-    assert capsys.readouterr().out == f"{first}: a.md\n-: b.md\n{last}: c.md\n"
+    assert capsys.readouterr().out == f"{first}:1: a.md\n-:1: b.md\n{last}:1: c.md\n"
 
 
 def test_help_describes_the_dash(capsys):
@@ -504,7 +565,7 @@ def test_stops_quietly_when_the_reader_closes_a_long_output(tmp_path):
         process.stdout.close()
         errors = process.stderr.read()
 
-    assert first_line == f"{page}: missing-0.md\n"
+    assert first_line == f"{page}:1: missing-0.md\n"
     assert errors == ""
     assert process.returncode == 1
 
@@ -539,7 +600,7 @@ def test_stops_quietly_when_the_reader_is_gone_before_a_short_output(tmp_path, o
 def test_all_links_are_listed_when_only_the_reader_of_stderr_is_gone(tmp_path, names):
     (tmp_path / "one.md").write_text("[a](a.md)\n", encoding="utf-8")
     (tmp_path / "two.md").write_text("[b](b.md)\n", encoding="utf-8")
-    lines = {"one.md": "one.md: a.md\n", "two.md": "two.md: b.md\n"}
+    lines = {"one.md": "one.md:1: a.md\n", "two.md": "two.md:1: b.md\n"}
     read_end, write_end = os.pipe()
     os.close(read_end)
 
@@ -571,7 +632,7 @@ def test_a_link_to_a_missing_file_is_reported(folder, capsys):
     assert main(["page.md"]) == 1
 
     captured = capsys.readouterr()
-    assert captured.out == "page.md: docs/missing.md: file not found\n"
+    assert captured.out == "page.md:1: docs/missing.md: file not found\n"
     assert captured.err == ""
 
 
@@ -582,9 +643,9 @@ def test_only_broken_links_are_reported_each_time_they_appear(folder, capsys):
     assert main(["page.md"]) == 1
 
     assert capsys.readouterr().out == (
-        "page.md: x.md: file not found\n"
-        "page.md: y.md: file not found\n"
-        "page.md: x.md: file not found\n"
+        "page.md:1: x.md: file not found\n"
+        "page.md:1: y.md: file not found\n"
+        "page.md:2: x.md: file not found\n"
     )
 
 
@@ -612,7 +673,7 @@ def test_links_are_looked_up_from_the_folder_of_the_markdown_file(folder, capsys
 
     assert main([name]) == 1
 
-    assert capsys.readouterr().out == f"{name}: current.md: file not found\n"
+    assert capsys.readouterr().out == f"{name}:1: current.md: file not found\n"
 
 
 def test_links_of_standard_input_are_looked_up_from_the_current_folder(folder, stdin, capsys):
@@ -622,7 +683,7 @@ def test_links_of_standard_input_are_looked_up_from_the_current_folder(folder, s
 
     assert main(["-"]) == 1
 
-    assert capsys.readouterr().out == "-: b.md: file not found\n"
+    assert capsys.readouterr().out == "-:1: b.md: file not found\n"
 
 
 @pytest.mark.parametrize("exists", [True, False])
@@ -654,7 +715,7 @@ def test_an_address_is_cut_and_decoded_for_the_lookup(folder, capsys, target, fi
     assert main(["page.md"]) == (0 if exists else 1)
 
     # The address is shown as it is written.
-    expected = "" if exists else f"page.md: {target}: file not found\n"
+    expected = "" if exists else f"page.md:1: {target}: file not found\n"
     assert capsys.readouterr().out == expected
 
 
@@ -686,7 +747,7 @@ def test_a_colon_without_a_scheme_before_it_is_part_of_a_path(folder, capsys, ta
 
     assert main(["page.md"]) == 1
 
-    assert capsys.readouterr().out == f"page.md: {target}: file not found\n"
+    assert capsys.readouterr().out == f"page.md:1: {target}: file not found\n"
 
 
 @pytest.mark.parametrize("target", ["a%00b.md", "a" * 5000, "a%FFb.md"])
@@ -696,7 +757,7 @@ def test_an_address_that_cannot_be_a_file_name_is_not_found(folder, capsys, targ
     assert main(["page.md"]) == 1
 
     captured = capsys.readouterr()
-    assert captured.out == f"page.md: {target}: file not found\npage.md: b.md: file not found\n"
+    assert captured.out == f"page.md:1: {target}: file not found\npage.md:1: b.md: file not found\n"
     assert captured.err == ""
 
 
@@ -707,7 +768,7 @@ def test_a_missing_input_file_does_not_stop_the_check_of_the_others(folder, caps
     assert main(["first.md", "missing.md", "last.md"]) == 1
 
     captured = capsys.readouterr()
-    assert captured.out == "first.md: a.md: file not found\nlast.md: b.md: file not found\n"
+    assert captured.out == "first.md:1: a.md: file not found\nlast.md:1: b.md: file not found\n"
     assert captured.err == "linkcheck: missing.md: no such file\n"
 
 

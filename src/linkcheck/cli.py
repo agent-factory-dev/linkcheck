@@ -74,12 +74,19 @@ WEB_LINK = re.compile(r"https?:", re.IGNORECASE)
 
 
 def drop_comments(text: str) -> str:
-    """The text with a space for each HTML comment; a `<!--` in a link's title starts none."""
+    """The text with a space for each character of an HTML comment, except its line breaks.
+
+    So everything else keeps its position and its line. A `<!--` in a link's title starts no
+    comment.
+    """
+
+    def blank(comment: re.Match[str]) -> str:
+        # Spaces, not nothing: the text on both sides of a comment must not join into a link.
+        return re.sub(r"[^\n]", " ", comment[0])
 
     def replace(match: re.Match[str]) -> str:
         before_title, title = match.groups()
-        # A space, not nothing: the text on both sides of a comment must not join into a link.
-        return " " if title is None else re.sub(COMMENT, " ", before_title) + title
+        return blank(match) if title is None else re.sub(COMMENT, blank, before_title) + title
 
     # A `<!--` after the last `-->` is never closed. Stop at the first one: looking for the end of
     # each of them again from every `[` before it is very slow on a file with many of both.
@@ -103,19 +110,30 @@ def decode_reference(reference: str) -> str:
     return decoded
 
 
-def find_links(text: str) -> list[str]:
+def find_links(text: str) -> list[tuple[str, int]]:
     """The targets of the inline links (`[text](target "title")`, title optional), in order.
 
-    Links in HTML comments are left out. A target is without the backslashes that escape in it, and
-    its character references are decoded.
+    Each comes with the line that it starts on, counted from 1. Links in HTML comments are left
+    out. A target is without the backslashes that escape in it, and its character references are
+    decoded.
     """
 
     def replace(match: re.Match[str]) -> str:
         escaped, reference = match.groups()
         return decode_reference(reference) if escaped is None else escaped
 
-    targets = INLINE_LINK.findall(drop_comments(text))
-    return [ESCAPE_OR_REFERENCE.sub(replace, target) for target in targets]
+    text = drop_comments(text)
+    links = []
+    line = 1
+    counted = 0
+    for match in INLINE_LINK.finditer(text):
+        # The start of the target, not of the match: the text of a link can span lines.
+        start = match.start(1)
+        # Count on from the link before, not from the top of the text again.
+        line += text.count("\n", counted, start)
+        counted = start
+        links.append((ESCAPE_OR_REFERENCE.sub(replace, match[1]), line))
+    return links
 
 
 def linked_path(link: str, folder: Path) -> str | None:
@@ -243,12 +261,12 @@ def print_links(args: argparse.Namespace) -> int:
             continue
         # For `-` the parent is `.`, the current folder.
         page = Page(text, path.parent, read_anchors_once)
-        for link in links:
+        for link, line in links:
             if args.list:
-                print(f"{path}: {link}")
+                print(f"{path}:{line}: {link}")
                 continue
             problem = page.find_problem(link, args.offline)
             if problem is not None:
-                print(f"{path}: {link}: {problem}")
+                print(f"{path}:{line}: {link}: {problem}")
                 status = 1
     return status
