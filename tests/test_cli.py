@@ -647,7 +647,8 @@ def test_links_of_standard_input_are_looked_up_from_the_current_folder(folder, s
 def test_an_address_is_cut_and_decoded_for_the_lookup(folder, capsys, target, file, exists):
     (folder / "docs").mkdir()
     if exists:
-        (folder / file).write_text("", encoding="utf-8")
+        text = '# heading\n\n<a id="heading?query"></a>\n'
+        (folder / file).write_text(text, encoding="utf-8")
     (folder / "page.md").write_text(f"[a]({target})\n", encoding="utf-8")
 
     assert main(["page.md"]) == (0 if exists else 1)
@@ -670,7 +671,7 @@ def test_an_address_is_cut_and_decoded_for_the_lookup(folder, capsys, target, fi
     ],
 )
 def test_links_that_are_not_relative_paths_are_not_reported(folder, capsys, target):
-    (folder / "page.md").write_text(f"[a]({target})\n", encoding="utf-8")
+    (folder / "page.md").write_text(f"# heading\n\n[a]({target})\n", encoding="utf-8")
 
     assert main(["page.md"]) == 0
 
