@@ -153,7 +153,7 @@ def test_balanced_parentheses_are_part_of_the_address(tmp_path, capsys, text, ta
     page = tmp_path / "page.md"
     page.write_text(f"{text}\n", encoding="utf-8")
 
-    assert main([str(page)]) == 0
+    assert main(["--list", str(page)]) == 0
 
     assert capsys.readouterr().out == "".join(f"{page}: {target}\n" for target in targets)
 
