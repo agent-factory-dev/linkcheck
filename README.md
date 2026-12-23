@@ -47,7 +47,7 @@ Not checked are links with another scheme (`mailto:`), links that start with `/`
 [{"file": "page.md", "line": 12, "link": "docs/missing.md", "reason": "file not found"}]
 ```
 
-Each broken link has four keys: `file`, `line` (a number), `link` and `reason`, with the same values as in the text line. A file or folder to read that does not exist is not in the list: its message goes to standard error, as in text format. `--format text` is the default. `--format json` cannot be used together with `--list` or `--count`.
+Each broken link has four keys: `file`, `line` (a number), `link` and `reason`, with the same values as in the text line. A file or folder to read that does not exist, or a file that cannot be read, such as one that is not UTF-8, is not in the list: its message goes to standard error, the exit code is 1, and the other files are still checked. `--format text` is the default. `--format json` cannot be used together with `--list` or `--count`.
 
 `--list` prints every link and checks none, so it makes no web request: `page.md:12: docs/b.md`.
 

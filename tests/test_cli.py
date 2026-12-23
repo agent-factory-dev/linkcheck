@@ -1,3 +1,4 @@
+import errno
 import io
 import json
 import os
@@ -949,6 +950,27 @@ def test_stops_quietly_when_the_reader_is_gone_before_a_short_output(tmp_path, o
     assert result.returncode == 1
 
 
+@pytest.mark.parametrize("output_format", ["text", "json"])
+def test_no_broken_link_is_exit_code_0_when_the_reader_is_gone(tmp_path, output_format):
+    page = tmp_path / "page.md"
+    page.write_text("[a](page.md)\n", encoding="utf-8")
+    read_end, write_end = os.pipe()
+    os.close(read_end)
+
+    try:
+        result = subprocess.run(
+            [LINKCHECK, "--format", output_format, page],
+            stdout=write_end,
+            stderr=subprocess.PIPE,
+            encoding="utf-8",
+        )
+    finally:
+        os.close(write_end)
+
+    assert result.stderr == ""
+    assert result.returncode == 0
+
+
 @pytest.mark.parametrize(
     "names",
     [
@@ -1589,6 +1611,54 @@ def test_json_does_not_list_a_missing_input_file(folder, capsys):
         {"file": "page.md", "line": 1, "link": "a.md", "reason": "file not found"}
     ]
     assert captured.err == "linkcheck: missing.md: no such file\n"
+
+
+BROKEN_IN_PAGE = [{"file": "page.md", "line": 1, "link": "a.md", "reason": "file not found"}]
+
+
+@pytest.mark.parametrize("names", [["bad.md", "page.md"], ["page.md", "bad.md"]])
+def test_json_is_still_printed_when_a_file_is_not_utf_8(folder, capsys, names):
+    (folder / "page.md").write_text("[a](a.md)\n", encoding="utf-8")
+    (folder / "bad.md").write_bytes(b"[b](b.md) \xff\n")
+
+    assert main(["--format", "json", *names]) == 1
+
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == BROKEN_IN_PAGE
+    assert captured.err == "linkcheck: bad.md: cannot be read: not valid UTF-8\n"
+
+
+@pytest.mark.parametrize("names", [["bad.md", "page.md"], ["page.md", "bad.md"]])
+def test_json_is_still_printed_when_a_file_cannot_be_opened(folder, monkeypatch, capsys, names):
+    (folder / "page.md").write_text("[a](a.md)\n", encoding="utf-8")
+    (folder / "bad.md").write_text("[b](b.md)\n", encoding="utf-8")
+    read_text = Path.read_text
+
+    # Not `chmod`: root can read a file of mode 000.
+    def refuse(path, *args, **kwargs):
+        if path.name == "bad.md":
+            raise PermissionError(errno.EACCES, "Permission denied", str(path))
+        return read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", refuse)
+
+    assert main(["--format", "json", *names]) == 1
+
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == BROKEN_IN_PAGE
+    assert captured.err == "linkcheck: bad.md: cannot be read: Permission denied\n"
+
+
+@pytest.mark.parametrize("names", [["-", "page.md"], ["page.md", "-"]])
+def test_json_is_still_printed_when_standard_input_is_not_utf_8(folder, monkeypatch, capsys, names):
+    (folder / "page.md").write_text("[a](a.md)\n", encoding="utf-8")
+    monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(b"[b](b.md) \xff\n")))
+
+    assert main(["--format", "json", *names]) == 1
+
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == BROKEN_IN_PAGE
+    assert captured.err == "linkcheck: -: cannot be read: not valid UTF-8\n"
 
 
 @pytest.mark.parametrize("option", ["--count", "--list"])

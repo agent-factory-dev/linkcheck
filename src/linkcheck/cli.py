@@ -380,6 +380,18 @@ def send_to_devnull(stream: TextIO) -> None:
         os.dup2(devnull.fileno(), stream.fileno())
 
 
+def print_error(message: str) -> None:
+    """Print a message to stderr, or drop it when the reader of stderr is gone."""
+    try:
+        print(f"linkcheck: {message}", file=sys.stderr)
+    except BrokenPipeError:
+        # With stderr closed at the start, `sys.stderr` is None and `print` used stdout.
+        if sys.stderr is None:
+            raise
+        # Only the messages have no reader; the links of the other files are still wanted.
+        send_to_devnull(sys.stderr)
+
+
 def markdown_files(folder: Path) -> list[Path]:
     """The markdown files in a folder and its subfolders, sorted by path."""
     found = []
@@ -427,14 +439,16 @@ def print_links(args: argparse.Namespace) -> int:
         except (FileNotFoundError, IsADirectoryError):
             # Only an empty name is still a folder here: `Path("")` is the current one.
             # `name`, not `path`: Path normalizes, and the message shows the path as given.
-            try:
-                print(f"linkcheck: {name}: no such file", file=sys.stderr)
-            except BrokenPipeError:
-                # With stderr closed at the start, `sys.stderr` is None and `print` used stdout.
-                if sys.stderr is None:
-                    raise
-                # Only the messages have no reader; the links of the other files are still wanted.
-                send_to_devnull(sys.stderr)
+            print_error(f"{name}: no such file")
+            status = 1
+            continue
+        except (OSError, UnicodeDecodeError) as error:
+            # In text format the links found so far are printed already. The JSON list is printed at
+            # the end, so stopping here would lose them.
+            if args.format != "json":
+                raise
+            reason = error.strerror if isinstance(error, OSError) else "not valid UTF-8"
+            print_error(f"{name}: cannot be read: {reason}")
             status = 1
             continue
         if place is not None:
@@ -460,5 +474,10 @@ def print_links(args: argparse.Namespace) -> int:
             else:
                 print(f"{path}:{line}: {link}: {problem}")
     if args.format == "json":
-        print(json.dumps(broken))
+        try:
+            print(json.dumps(broken), flush=True)
+        except BrokenPipeError:
+            # Even `[]` is output, unlike in text format: a run without a broken link must still
+            # end with 0 when the reader of stdout is gone.
+            send_to_devnull(sys.stdout)
     return status
