@@ -6,6 +6,8 @@ import os
 import re
 import string
 import sys
+import unicodedata
+from html.entities import html5
 from importlib.metadata import version
 from pathlib import Path
 from typing import TextIO
@@ -54,6 +56,15 @@ TITLED_LINK = (
     rf"({TITLE})(?={GAP}*+\))"
 )
 TITLED_LINK_OR_COMMENT = re.compile(rf"{TITLED_LINK}|{COMMENT}")
+# A backslash escape or a character reference (`&amp;`, `&#38;`, `&#x26;`) in an address. One
+# pattern for both: an escaped `&` starts no reference, and a decoded backslash escapes nothing.
+ESCAPE_OR_REFERENCE = re.compile(
+    rf"\\([{re.escape(string.punctuation)}])"
+    r"|(&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]*);)"
+)
+# The Unicode categories of control characters, line and paragraph separators, and surrogates. A
+# reference to one stays as written: the output has one line for each link, and is UTF-8.
+NOT_DECODED = ("Cc", "Zl", "Zp", "Cs")
 # The start of an address that is not a relative path: a scheme (`https:`, `mailto:`) or a `/`.
 NOT_RELATIVE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:|/")
 WEB_LINK = re.compile(r"https?:", re.IGNORECASE)
@@ -75,13 +86,33 @@ def drop_comments(text: str) -> str:
     return TITLED_LINK_OR_COMMENT.sub(replace, text[:unclosed]) + text[unclosed:]
 
 
+def decode_reference(reference: str) -> str:
+    """What a character reference stands for, or the reference itself when it is not decoded."""
+    name = reference[1:]
+    if name.startswith("#"):
+        digits = name[1:-1]
+        code = int(digits[1:], 16) if digits[0] in "xX" else int(digits)
+        decoded = chr(code) if code <= sys.maxunicode else reference
+    else:
+        decoded = html5.get(name, reference)
+    if any(unicodedata.category(char) in NOT_DECODED for char in decoded):
+        return reference
+    return decoded
+
+
 def find_links(text: str) -> list[str]:
     """The targets of the inline links (`[text](target "title")`, title optional), in order.
 
-    Links in HTML comments are left out. A target is without the backslashes that escape in it.
+    Links in HTML comments are left out. A target is without the backslashes that escape in it, and
+    its character references are decoded.
     """
-    escape = rf"\\([{re.escape(string.punctuation)}])"
-    return [re.sub(escape, r"\1", target) for target in INLINE_LINK.findall(drop_comments(text))]
+
+    def replace(match: re.Match[str]) -> str:
+        escaped, reference = match.groups()
+        return decode_reference(reference) if escaped is None else escaped
+
+    targets = INLINE_LINK.findall(drop_comments(text))
+    return [ESCAPE_OR_REFERENCE.sub(replace, target) for target in targets]
 
 
 def is_broken(link: str, folder: Path) -> bool:

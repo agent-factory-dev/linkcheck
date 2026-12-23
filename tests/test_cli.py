@@ -169,6 +169,83 @@ def test_each_punctuation_mark_can_be_escaped_in_the_address(tmp_path, capsys, m
 
 
 @pytest.mark.parametrize(
+    ("written", "target"),
+    [
+        ("https://example.com/?x=1&amp;y=2", "https://example.com/?x=1&y=2"),
+        ("https://example.com/?x=1&#38;y=2", "https://example.com/?x=1&y=2"),
+        ("https://example.com/?x=1&#x26;y=2", "https://example.com/?x=1&y=2"),
+        ("https://example.com/?x=1&#X26;y=2", "https://example.com/?x=1&y=2"),
+        ("caf&eacute;.md", "café.md"),
+        # Decoded once.
+        ("a&amp;amp;b.md", "a&amp;b.md"),
+        ("a&#38;#38;b.md", "a&#38;b.md"),
+        # Decoded after the link is found: the character does not end the link.
+        ("x&#41;y.md", "x)y.md"),
+        ("x&#32;y.md", "x y.md"),
+        # A decoded backslash escapes nothing.
+        ("a&#92;_b.md", r"a\_b.md"),
+        # The first backslash escapes the second one, not the `&`.
+        (r"a\\&amp;b.md", r"a\&b.md"),
+    ],
+)
+def test_a_character_reference_in_the_address_is_decoded(tmp_path, capsys, written, target):
+    page = tmp_path / "page.md"
+    page.write_text(f"[a]({written}) [b](b.md)\n", encoding="utf-8")
+
+    assert main(["--list", str(page)]) == 0
+
+    assert capsys.readouterr().out == f"{page}: {target}\n{page}: b.md\n"
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        # Without the closing `;` it is not a reference.
+        "https://example.com/?x=1&copy=2",
+        "https://example.com/?x=1&#38",
+        "https://example.com/?x=1%26y=2",
+        "a&nosuch;b.md",
+        # A line break or another control character would break up the output.
+        "a&#10;b.md",
+        "a&#xD;b.md",
+        "a&NewLine;b.md",
+        "a&Tab;b.md",
+        "a&#0;b.md",
+        "a&#x85;b.md",
+        "a&#x2028;b.md",
+        "a&#x2029;b.md",
+        # No character has these numbers: a surrogate, and two that are too high.
+        "a&#xD800;b.md",
+        "a&#x110000;b.md",
+        "a&#9999999;b.md",
+    ],
+)
+def test_what_is_not_a_reference_to_a_printable_character_is_kept(tmp_path, capsys, target):
+    page = tmp_path / "page.md"
+    page.write_text(f"[a]({target})\n", encoding="utf-8")
+
+    assert main(["--list", str(page)]) == 0
+
+    assert capsys.readouterr().out == f"{page}: {target}\n"
+
+
+@pytest.mark.parametrize(
+    ("written", "target"),
+    [
+        (r"a\&amp;b.md", "a&amp;b.md"),
+        (r"a&\#38;b.md", "a&#38;b.md"),
+    ],
+)
+def test_an_escaped_character_reference_is_not_decoded(tmp_path, capsys, written, target):
+    page = tmp_path / "page.md"
+    page.write_text(f"[a]({written})\n", encoding="utf-8")
+
+    assert main(["--list", str(page)]) == 0
+
+    assert capsys.readouterr().out == f"{page}: {target}\n"
+
+
+@pytest.mark.parametrize(
     ("text", "targets"),
     [
         ("[one](1.md) <!-- [old](old.md) --> [two](2.md)", ["1.md", "2.md"]),
