@@ -12,6 +12,7 @@ This is the demo repo of [Agent Factory](https://github.com/eoin-james-factory-l
 uv run linkcheck README.md  # print the broken links
 uv run linkcheck docs  # check every markdown file in a folder and its subfolders
 uv run linkcheck --offline README.md  # check files and headings only, make no web request
+uv run linkcheck --ignore 'https://internal.example.com/*' README.md  # skip links that match
 uv run linkcheck - < README.md  # read standard input
 uv run linkcheck --list README.md  # print every link, check none
 uv run linkcheck --count README.md  # print how many links it has
@@ -28,13 +29,17 @@ A web link (`http:` or `https:`) is checked by requesting it. It is broken when 
 
 `--offline` makes no web request: web links are skipped without a message, and the links to files and headings are still checked.
 
+`--ignore PATTERN` skips every link whose address matches the pattern, such as pages behind a login: it is not checked, not printed (also not by `--list`) and does not affect the exit code. The option takes one pattern and can be repeated; a link that matches any of the patterns is skipped: `linkcheck --ignore 'https://internal.example.com/*' --ignore 'drafts/*' page.md`. Put the pattern in quotes, so that the shell does not expand the `*`.
+
+In a pattern, `*` stands for any text, including none and including `/`. Every other character stands for itself, also `?` and `[`, and upper and lower case differ. The pattern must match the whole address, as `--list` prints it and with any `#part`: `docs` does not skip `docs/a.md`, and `docs/*` does.
+
 Not checked are links with another scheme (`mailto:`), links that start with `/`, and the `#part` of web links.
 
 `-` reads markdown from standard input. Its links are looked up from the current folder and printed with `-` as the file name: `-:12: b.md: file not found`. It can stand among file names and is read in its turn: `linkcheck page.md -` checks `page.md` first, then standard input.
 
 `--list` prints every link and checks none, so it makes no web request: `page.md:12: docs/b.md`.
 
-`--count` prints the number of links in place of the links and checks none: `page.md: 3`. Each file that is read gets one line, in the order given; a file without links is listed as `page.md: 0`. It cannot be used together with `--list`.
+`--count` prints the number of links in place of the links and checks none: `page.md: 3`. Each file that is read gets one line, in the order given; a file without links is listed as `page.md: 0`. Links that match an `--ignore` pattern are counted too. It cannot be used together with `--list`.
 
 The exit code is
 

@@ -281,6 +281,15 @@ class Page:
         return None if anchors is None or part in anchors else "heading not found"
 
 
+def ignore_pattern(written: str) -> re.Pattern[str]:
+    """The regular expression for an `--ignore` pattern; it is for `fullmatch`.
+
+    `*` stands for any text and every other character for itself. Not `fnmatch`: that gives `?` and
+    `[` a meaning too, and a `?` is common in web addresses.
+    """
+    return re.compile(".*".join(map(re.escape, written.split("*"))), re.DOTALL)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="linkcheck", description=__doc__)
     parser.add_argument("--version", action="version", version=f"%(prog)s {version('linkcheck')}")
@@ -293,6 +302,15 @@ def main(argv: list[str] | None = None) -> int:
         "--offline",
         action="store_true",
         help="make no web request: skip http and https links, still check files and headings",
+    )
+    parser.add_argument(
+        "--ignore",
+        action="append",
+        type=ignore_pattern,
+        default=[],
+        metavar="PATTERN",
+        help="skip links whose whole address matches the pattern, in which * stands for any text, "
+        "also with a / in it; can be repeated; quote it, so that the shell does not expand the *",
     )
     parser.add_argument(
         "files",
@@ -381,6 +399,8 @@ def print_links(args: argparse.Namespace) -> int:
         # For `-` the parent is `.`, the current folder.
         page = Page(text, path.parent, read_anchors_once)
         for link, line in links:
+            if any(pattern.fullmatch(link) for pattern in args.ignore):
+                continue
             if args.list:
                 print(f"{path}:{line}: {link}")
                 continue
