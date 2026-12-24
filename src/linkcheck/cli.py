@@ -496,10 +496,6 @@ def print_links(args: argparse.Namespace) -> int:
             status = 1
             continue
         except (OSError, UnicodeDecodeError) as error:
-            # In text format the links found so far are printed already. The JSON list is printed at
-            # the end, so stopping here would lose them.
-            if args.format != "json":
-                raise
             reason = error.strerror if isinstance(error, OSError) else "not valid UTF-8"
             print_error(f"{name}: cannot be read: {reason}")
             status = 1

@@ -1664,6 +1664,83 @@ def test_json_is_still_printed_when_standard_input_is_not_utf_8(folder, monkeypa
     assert captured.err == "linkcheck: -: cannot be read: not valid UTF-8\n"
 
 
+# The options for each mode of the text format, and what it prints for a page with a broken link.
+TEXT_MODES = pytest.mark.parametrize(
+    ("options", "out"),
+    [
+        ([], "page.md:1: a.md: file not found\n"),
+        (["--list"], "page.md:1: a.md\n"),
+        (["--count"], "page.md: 1\n"),
+    ],
+)
+
+
+@TEXT_MODES
+@pytest.mark.parametrize("names", [["bad.md", "page.md"], ["page.md", "bad.md"]])
+def test_a_file_that_is_not_utf_8_is_named_and_the_others_are_read(
+    folder, capsys, options, out, names
+):
+    (folder / "page.md").write_text("[a](a.md)\n", encoding="utf-8")
+    (folder / "bad.md").write_bytes(b"[b](b.md) \xff\n")
+
+    assert main([*options, *names]) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == out
+    assert captured.err == "linkcheck: bad.md: cannot be read: not valid UTF-8\n"
+
+
+@TEXT_MODES
+@pytest.mark.parametrize("names", [["bad.md", "page.md"], ["page.md", "bad.md"]])
+def test_a_file_that_cannot_be_opened_is_named_and_the_others_are_read(
+    folder, monkeypatch, capsys, options, out, names
+):
+    (folder / "page.md").write_text("[a](a.md)\n", encoding="utf-8")
+    (folder / "bad.md").write_text("[b](b.md)\n", encoding="utf-8")
+    read_text = Path.read_text
+
+    # Not `chmod`: root can read a file of mode 000.
+    def refuse(path, *args, **kwargs):
+        if path.name == "bad.md":
+            raise PermissionError(errno.EACCES, "Permission denied", str(path))
+        return read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", refuse)
+
+    assert main([*options, *names]) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == out
+    assert captured.err == "linkcheck: bad.md: cannot be read: Permission denied\n"
+
+
+@TEXT_MODES
+@pytest.mark.parametrize("names", [["-", "page.md"], ["page.md", "-"]])
+def test_standard_input_that_is_not_utf_8_is_named_and_the_others_are_read(
+    folder, monkeypatch, capsys, options, out, names
+):
+    (folder / "page.md").write_text("[a](a.md)\n", encoding="utf-8")
+    monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(b"[b](b.md) \xff\n")))
+
+    assert main([*options, *names]) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == out
+    assert captured.err == "linkcheck: -: cannot be read: not valid UTF-8\n"
+
+
+def test_an_unreadable_file_in_a_folder_is_named_with_the_folder(folder, capsys):
+    (folder / "docs").mkdir()
+    (folder / "docs" / "bad.md").write_bytes(b"[b](b.md) \xff\n")
+    (folder / "docs" / "page.md").write_text("[a](a.md)\n", encoding="utf-8")
+
+    assert main(["docs"]) == 1
+
+    captured = capsys.readouterr()
+    assert captured.out == f"{Path('docs/page.md')}:1: a.md: file not found\n"
+    assert captured.err == f"linkcheck: {Path('docs/bad.md')}: cannot be read: not valid UTF-8\n"
+
+
 @pytest.mark.parametrize("option", ["--count", "--list"])
 def test_json_with_count_or_list_is_a_usage_error(folder, capsys, option):
     (folder / "page.md").write_text("[a](a.md)\n", encoding="utf-8")
