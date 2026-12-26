@@ -23,7 +23,7 @@ def check(folder, monkeypatch, capsys):
             monkeypatch.setattr("sys.stdin", stream)
         else:
             (folder / name).write_text(text, encoding="utf-8")
-        status = main([name])
+        status = main(["--quiet", name])
         captured = capsys.readouterr()
         assert captured.err == ""
         return status, captured.out

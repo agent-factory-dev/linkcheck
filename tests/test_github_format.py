@@ -21,7 +21,7 @@ def github(capsys):
     """Run linkcheck in GitHub format; return the exit code and stdout. Stderr must be empty."""
 
     def run(*arguments):
-        status = main(["--format", "github", *arguments])
+        status = main(["--quiet", "--format", "github", *arguments])
         captured = capsys.readouterr()
         assert captured.err == ""
         return status, captured.out

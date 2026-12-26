@@ -17,12 +17,13 @@ uv run linkcheck --ignore 'https://internal.example.com/*' README.md  # skip lin
 uv run linkcheck - < README.md  # read standard input
 uv run linkcheck --format json README.md  # print the broken links as JSON
 uv run linkcheck --format github README.md  # print them as annotations for GitHub Actions
+uv run linkcheck --quiet README.md  # leave out the last line, with the number of links
 uv run linkcheck --list README.md  # print every link, check none
 uv run linkcheck --count README.md  # print how many links it has
 uv run linkcheck --version  # print the installed version
 ```
 
-Files and folders can be mixed, and are read in the order given. In a folder, every file whose name ends in `.md` or `.markdown` (lower case) is read, at any depth and sorted by path, and is shown with the folder in front: `docs/guide/a.md`. Subfolders whose name starts with a dot, subfolders named `node_modules` and symlinks to folders are skipped, but a folder that is itself named on the command line is always read: `linkcheck .github`. A file that is reached more than once, such as by its own name and in a folder, is read once, at its first place. A folder without markdown files prints nothing.
+Files and folders can be mixed, and are read in the order given. In a folder, every file whose name ends in `.md` or `.markdown` (lower case) is read, at any depth and sorted by path, and is shown with the folder in front: `docs/guide/a.md`. Subfolders whose name starts with a dot, subfolders named `node_modules` and symlinks to folders are skipped, but a folder that is itself named on the command line is always read: `linkcheck .github`. A file that is reached more than once, such as by its own name and in a folder, is read once, at its first place. In a folder without markdown files no link is checked.
 
 A file that cannot be read, such as one that is not UTF-8, gets a message on standard error, and the other files are still read: `linkcheck: page.md: cannot be read: not valid UTF-8`. This is the same with `--format json`, `--list` and `--count`, and for standard input. Only `--format github` prints the message on standard output, as described below.
 
@@ -50,6 +51,10 @@ timeout = 5
 
 Both keys are optional. `ignore` is a list of patterns, which mean the same as for `--ignore`; patterns given with `--ignore` are added to them. `timeout` is a number of seconds, as for `--timeout`; `--timeout` on the command line wins over it. Only the `pyproject.toml` in the current folder, the one linkcheck runs in, is read: not one in a folder above it or in the folder of a markdown file. An unknown key or a bad value in the table, or a `pyproject.toml` that is not valid TOML or not UTF-8, stops linkcheck with a message and exit code 2 before any markdown file is read, also when the command line gives the same option.
 
+After a check, the last line on standard error says how many links were checked and how many of them are broken: `12 links checked, 2 broken`. So a run without a broken link looks different from one that found no links, for example in a wrong folder: `0 links checked, 0 broken`. The numbers are totals over all files and standard input, and a link that appears twice counts twice. A link that is skipped is not counted: one that matches an `--ignore` pattern, a web link with `--offline`, or one of a kind that is not checked, such as `mailto:`. A file that does not exist or cannot be read changes neither number. The line is the same in every `--format`. `--list` and `--count` check nothing and do not print it. It is not printed either when the reader of standard output has gone away before all is written, as in `linkcheck big.md | head -1`.
+
+`--quiet` leaves out this line and nothing else: broken links, error messages and the exit code stay the same. With `--list` or `--count` it changes nothing.
+
 Not checked are links with another scheme (`mailto:`), links that start with `/`, and the `#part` of web links.
 
 `-` reads markdown from standard input. Its links are looked up from the current folder and printed with `-` as the file name: `-:12: b.md: file not found`. It can stand among file names and is read in its turn: `linkcheck page.md -` checks `page.md` first, then standard input.
@@ -70,7 +75,7 @@ Each broken link has four keys: `file`, `line` (a number), `link` and `reason`, 
 
 `file` is the path from the folder in the environment variable `GITHUB_WORKSPACE`, which GitHub Actions sets, or from the current folder if that is not set or empty. A broken link in a file outside that folder or in standard input has neither `file` nor `line`: `::error title=linkcheck::-:3: missing.md: file not found`. The same goes for a file or folder to read that does not exist and a file that cannot be read, whose messages are printed on standard output too, and not on standard error: `::error title=linkcheck::docs/gone.md: no such file`. In the message, `%` and line breaks are escaped as GitHub expects (`%25`, `%0D`, `%0A`), and in `file` also `:` and `,` (`%3A`, `%2C`).
 
-GitHub shows at most 10 errors for each step as annotations; all of them are in the log of the step. A run without a problem prints nothing, and the exit code is the same as in the text format. `--format github` cannot be used together with `--list` or `--count`.
+GitHub shows at most 10 errors for each step as annotations; all of them are in the log of the step. A run without a problem prints nothing on standard output, and the exit code is the same as in the text format. `--format github` cannot be used together with `--list` or `--count`.
 
 `--list` prints every link and checks none, so it makes no web request: `page.md:12: docs/b.md`.
 

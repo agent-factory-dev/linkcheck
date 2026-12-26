@@ -918,7 +918,7 @@ def test_each_missing_file_is_named_in_the_order_given(tmp_path, capsys):
     # The `/./` checks that a path is shown as given, not normalized.
     missing = [f"{tmp_path}/./z.md", f"{tmp_path}/a.md"]
 
-    assert main(missing) == 1
+    assert main(["--quiet", *missing]) == 1
 
     captured = capsys.readouterr()
     assert captured.out == ""
@@ -1047,7 +1047,7 @@ def test_no_broken_link_is_exit_code_0_when_the_reader_is_gone(tmp_path, output_
 
     try:
         result = subprocess.run(
-            [LINKCHECK, "--format", output_format, page],
+            [LINKCHECK, "--quiet", "--format", output_format, page],
             stdout=write_end,
             stderr=subprocess.PIPE,
             encoding="utf-8",
@@ -1103,7 +1103,7 @@ def test_a_link_to_a_missing_file_is_reported(folder, capsys):
 
     captured = capsys.readouterr()
     assert captured.out == "page.md:1: docs/missing.md: file not found\n"
-    assert captured.err == ""
+    assert captured.err == "1 link checked, 1 broken\n"
 
 
 def test_only_broken_links_are_reported_each_time_they_appear(folder, capsys):
@@ -1141,7 +1141,7 @@ def test_a_link_to_an_existing_file_or_folder_prints_nothing(folder, capsys, tar
 
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert captured.err == ""
+    assert captured.err == "1 link checked, 0 broken\n"
 
 
 @pytest.mark.parametrize("absolute", [False, True])
@@ -1216,7 +1216,7 @@ def test_an_address_is_cut_and_decoded_for_the_lookup(folder, capsys, target, fi
 def test_links_that_are_not_relative_paths_are_not_reported(folder, capsys, target):
     (folder / "page.md").write_text(f"# heading\n\n[a]({target})\n", encoding="utf-8")
 
-    assert main(["page.md"]) == 0
+    assert main(["--quiet", "page.md"]) == 0
 
     captured = capsys.readouterr()
     assert captured.out == ""
@@ -1240,14 +1240,14 @@ def test_an_address_that_cannot_be_a_file_name_is_not_found(folder, capsys, targ
 
     captured = capsys.readouterr()
     assert captured.out == f"page.md:1: {target}: file not found\npage.md:1: b.md: file not found\n"
-    assert captured.err == ""
+    assert captured.err == "2 links checked, 2 broken\n"
 
 
 def test_a_missing_input_file_does_not_stop_the_check_of_the_others(folder, capsys):
     (folder / "first.md").write_text("[a](a.md)\n", encoding="utf-8")
     (folder / "last.md").write_text("[b](b.md)\n", encoding="utf-8")
 
-    assert main(["first.md", "missing.md", "last.md"]) == 1
+    assert main(["--quiet", "first.md", "missing.md", "last.md"]) == 1
 
     captured = capsys.readouterr()
     assert captured.out == "first.md:1: a.md: file not found\nlast.md:1: b.md: file not found\n"
@@ -1302,7 +1302,7 @@ def test_an_ignored_link_is_not_checked_and_other_links_are(folder, no_web_check
 
     captured = capsys.readouterr()
     assert captured.out == "page.md:1: b.md: file not found\n"
-    assert captured.err == ""
+    assert captured.err == "1 link checked, 1 broken\n"
 
 
 def test_a_link_that_matches_any_of_the_ignore_patterns_is_skipped(folder, capsys):
@@ -1377,7 +1377,7 @@ def test_count_is_the_same_with_ignore(folder, capsys):
 def test_ignore_does_not_apply_to_the_files_to_read(folder, capsys):
     (folder / "page.md").write_text("[a](a.md)\n", encoding="utf-8")
 
-    assert main(["--ignore", "*", "page.md", "missing.md"]) == 1
+    assert main(["--quiet", "--ignore", "*", "page.md", "missing.md"]) == 1
 
     captured = capsys.readouterr()
     assert captured.out == ""
@@ -1580,7 +1580,7 @@ def test_a_dash_is_read_each_time_and_is_not_the_file_of_that_name(folder, stdin
 def test_a_folder_without_markdown_files_prints_nothing(folder, capsys, options):
     write_pages(folder, "docs/notes.txt", "docs/.hidden/a.md")
 
-    assert main([*options, "docs"]) == 0
+    assert main(["--quiet", *options, "docs"]) == 0
 
     captured = capsys.readouterr()
     assert captured.out == ""
@@ -1633,7 +1633,7 @@ def test_json_is_one_list_of_the_broken_links_of_all_files(folder, capsys):
         {"file": "first.md", "line": 3, "link": "docs/a.md#y", "reason": "heading not found"},
     ]
     assert captured.out.endswith("]\n")
-    assert captured.err == ""
+    assert captured.err == "7 links checked, 4 broken\n"
 
 
 def test_json_has_the_same_values_as_the_text_lines(folder, stdin, monkeypatch, capsys):
@@ -1668,7 +1668,7 @@ def test_json_without_a_broken_link_is_an_empty_list(folder, capsys):
 
     captured = capsys.readouterr()
     assert captured.out == "[]\n"
-    assert captured.err == ""
+    assert captured.err == "1 link checked, 0 broken\n"
 
 
 @pytest.mark.parametrize(
@@ -1692,7 +1692,7 @@ def test_the_exit_code_is_the_same_for_json_and_text(folder, names, status):
 def test_json_does_not_list_a_missing_input_file(folder, capsys):
     (folder / "page.md").write_text("[a](a.md)\n", encoding="utf-8")
 
-    assert main(["--format", "json", "missing.md", "page.md"]) == 1
+    assert main(["--quiet", "--format", "json", "missing.md", "page.md"]) == 1
 
     captured = capsys.readouterr()
     assert json.loads(captured.out) == [
@@ -1709,7 +1709,7 @@ def test_json_is_still_printed_when_a_file_is_not_utf_8(folder, capsys, names):
     (folder / "page.md").write_text("[a](a.md)\n", encoding="utf-8")
     (folder / "bad.md").write_bytes(b"[b](b.md) \xff\n")
 
-    assert main(["--format", "json", *names]) == 1
+    assert main(["--quiet", "--format", "json", *names]) == 1
 
     captured = capsys.readouterr()
     assert json.loads(captured.out) == BROKEN_IN_PAGE
@@ -1730,7 +1730,7 @@ def test_json_is_still_printed_when_a_file_cannot_be_opened(folder, monkeypatch,
 
     monkeypatch.setattr(Path, "read_text", refuse)
 
-    assert main(["--format", "json", *names]) == 1
+    assert main(["--quiet", "--format", "json", *names]) == 1
 
     captured = capsys.readouterr()
     assert json.loads(captured.out) == BROKEN_IN_PAGE
@@ -1742,7 +1742,7 @@ def test_json_is_still_printed_when_standard_input_is_not_utf_8(folder, monkeypa
     (folder / "page.md").write_text("[a](a.md)\n", encoding="utf-8")
     monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(b"[b](b.md) \xff\n")))
 
-    assert main(["--format", "json", *names]) == 1
+    assert main(["--quiet", "--format", "json", *names]) == 1
 
     captured = capsys.readouterr()
     assert json.loads(captured.out) == BROKEN_IN_PAGE
@@ -1768,7 +1768,7 @@ def test_a_file_that_is_not_utf_8_is_named_and_the_others_are_read(
     (folder / "page.md").write_text("[a](a.md)\n", encoding="utf-8")
     (folder / "bad.md").write_bytes(b"[b](b.md) \xff\n")
 
-    assert main([*options, *names]) == 1
+    assert main(["--quiet", *options, *names]) == 1
 
     captured = capsys.readouterr()
     assert captured.out == out
@@ -1792,7 +1792,7 @@ def test_a_file_that_cannot_be_opened_is_named_and_the_others_are_read(
 
     monkeypatch.setattr(Path, "read_text", refuse)
 
-    assert main([*options, *names]) == 1
+    assert main(["--quiet", *options, *names]) == 1
 
     captured = capsys.readouterr()
     assert captured.out == out
@@ -1807,7 +1807,7 @@ def test_standard_input_that_is_not_utf_8_is_named_and_the_others_are_read(
     (folder / "page.md").write_text("[a](a.md)\n", encoding="utf-8")
     monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(b"[b](b.md) \xff\n")))
 
-    assert main([*options, *names]) == 1
+    assert main(["--quiet", *options, *names]) == 1
 
     captured = capsys.readouterr()
     assert captured.out == out
@@ -1819,7 +1819,7 @@ def test_an_unreadable_file_in_a_folder_is_named_with_the_folder(folder, capsys)
     (folder / "docs" / "bad.md").write_bytes(b"[b](b.md) \xff\n")
     (folder / "docs" / "page.md").write_text("[a](a.md)\n", encoding="utf-8")
 
-    assert main(["docs"]) == 1
+    assert main(["--quiet", "docs"]) == 1
 
     captured = capsys.readouterr()
     assert captured.out == f"{Path('docs/page.md')}:1: a.md: file not found\n"
@@ -1908,7 +1908,7 @@ def test_ignore_is_read_from_pyproject(folder, no_web_check, capsys):
 
     captured = capsys.readouterr()
     assert captured.out == "page.md:1: c.md: file not found\n"
-    assert captured.err == ""
+    assert captured.err == "1 link checked, 1 broken\n"
 
 
 @pytest.mark.parametrize("value", ["5", "0.5"])
@@ -2056,7 +2056,7 @@ def test_without_options_in_pyproject_nothing_changes(folder, timeouts, capsys, 
 
     captured = capsys.readouterr()
     assert captured.out == "page.md:1: b.md: file not found\n"
-    assert captured.err == ""
+    assert captured.err == "2 links checked, 1 broken\n"
     assert timeouts == [10]
 
 
