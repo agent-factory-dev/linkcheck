@@ -1863,7 +1863,7 @@ def test_help_describes_format(capsys):
 
     assert stop.value.code == 0
     text = " ".join(capsys.readouterr().out.split())
-    assert "--format {text,json} how to print the broken links" in text
+    assert "--format {text,json,github} how to print the broken links" in text
 
 
 @pytest.fixture

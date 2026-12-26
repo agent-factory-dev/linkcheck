@@ -16,6 +16,7 @@ uv run linkcheck --timeout 30 README.md  # wait up to 30 seconds in each web req
 uv run linkcheck --ignore 'https://internal.example.com/*' README.md  # skip links that match
 uv run linkcheck - < README.md  # read standard input
 uv run linkcheck --format json README.md  # print the broken links as JSON
+uv run linkcheck --format github README.md  # print them as annotations for GitHub Actions
 uv run linkcheck --list README.md  # print every link, check none
 uv run linkcheck --count README.md  # print how many links it has
 uv run linkcheck --version  # print the installed version
@@ -23,7 +24,7 @@ uv run linkcheck --version  # print the installed version
 
 Files and folders can be mixed, and are read in the order given. In a folder, every file whose name ends in `.md` or `.markdown` (lower case) is read, at any depth and sorted by path, and is shown with the folder in front: `docs/guide/a.md`. Subfolders whose name starts with a dot, subfolders named `node_modules` and symlinks to folders are skipped, but a folder that is itself named on the command line is always read: `linkcheck .github`. A file that is reached more than once, such as by its own name and in a folder, is read once, at its first place. A folder without markdown files prints nothing.
 
-A file that cannot be read, such as one that is not UTF-8, gets a message on standard error, and the other files are still read: `linkcheck: page.md: cannot be read: not valid UTF-8`. This is the same in every format and with `--list` and `--count`, and for standard input.
+A file that cannot be read, such as one that is not UTF-8, gets a message on standard error, and the other files are still read: `linkcheck: page.md: cannot be read: not valid UTF-8`. This is the same with `--format json`, `--list` and `--count`, and for standard input. Only `--format github` prints the message on standard output, as described below.
 
 A link to a file or folder that does not exist gets one line, with the address that the markdown stands for (`&amp;` is read as `&`): `page.md:12: docs/missing.md: file not found`. The number is the link's line, counted from 1; when a link spans lines, it is the line on which the address starts. A reference-style link is reported where it is used, once for each use, with the line on which its id starts there. Links are looked up from the folder of the markdown file. A `#heading` or `?query` at the end is left out of the lookup of the file, and percent escapes are decoded: `docs/my%20file.md` is the file `docs/my file.md`.
 
@@ -60,6 +61,16 @@ Not checked are links with another scheme (`mailto:`), links that start with `/`
 ```
 
 Each broken link has four keys: `file`, `line` (a number), `link` and `reason`, with the same values as in the text line. A file or folder to read that does not exist, or a file that cannot be read, such as one that is not UTF-8, is not in the list: its message goes to standard error, the exit code is 1, and the other files are still checked. `--format text` is the default. `--format json` cannot be used together with `--list` or `--count`.
+
+`--format github` prints each broken link as a [workflow command](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands), so that in GitHub Actions the message is shown on the line of the link in a pull request. Each one is a line on standard output, in the same order as the text lines, and its message is the text line:
+
+```text
+::error title=linkcheck,file=docs/guide.md,line=12::docs/guide.md:12: missing.md: file not found
+```
+
+`file` is the path from the folder in the environment variable `GITHUB_WORKSPACE`, which GitHub Actions sets, or from the current folder if that is not set or empty. A broken link in a file outside that folder or in standard input has neither `file` nor `line`: `::error title=linkcheck::-:3: missing.md: file not found`. The same goes for a file or folder to read that does not exist and a file that cannot be read, whose messages are printed on standard output too, and not on standard error: `::error title=linkcheck::docs/gone.md: no such file`. In the message, `%` and line breaks are escaped as GitHub expects (`%25`, `%0D`, `%0A`), and in `file` also `:` and `,` (`%3A`, `%2C`).
+
+GitHub shows at most 10 errors for each step as annotations; all of them are in the log of the step. A run without a problem prints nothing, and the exit code is the same as in the text format. `--format github` cannot be used together with `--list` or `--count`.
 
 `--list` prints every link and checks none, so it makes no web request: `page.md:12: docs/b.md`.
 
