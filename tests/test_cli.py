@@ -284,6 +284,8 @@ def test_bare_addresses_and_other_links_are_listed_in_the_order_of_the_file(tmp_
         ("[<https://example.com/a>][id]", "https://example.com/a"),
         ("[<https://example.com/a>]", "https://example.com/a"),
         ('[a][id]\n\n[id]: b.md "<https://example.com/a>"', "b.md"),
+        # The address of a definition is listed where the id is used, not as a bare address too.
+        ("[a][id]\n\n[id]: <https://example.com/a>", "https://example.com/a"),
         # The bare address starts first: the brackets in it are a part of it.
         ("<https://example.com/[id]>\n\n[id]: b.md", "https://example.com/[id]"),
     ],
@@ -647,6 +649,36 @@ def test_a_definition_gives_its_address_only(tmp_path, capsys, definition, targe
     assert capsys.readouterr().out == f"{page}:1: {target}\n"
 
 
+@pytest.mark.parametrize("use", ["[text][id]", "[id][]", "[id]"])
+def test_a_definition_can_have_its_address_in_angle_brackets(tmp_path, capsys, use):
+    page = tmp_path / "page.md"
+    page.write_text(f"[id]: <my file.md>\n\nSee {use}.\n", encoding="utf-8")
+
+    assert main(["--list", str(page)]) == 0
+
+    assert capsys.readouterr().out == f"{page}:3: my file.md\n"
+
+
+@pytest.mark.parametrize("title", ['"title"', "'title'", "(title)"])
+def test_a_title_after_an_address_in_angle_brackets_is_not_listed(tmp_path, capsys, title):
+    page = tmp_path / "page.md"
+    page.write_text(f"[text][id]\n\n[id]: <my file.md> {title}\n", encoding="utf-8")
+
+    assert main(["--list", str(page)]) == 0
+
+    assert capsys.readouterr().out == f"{page}:1: my file.md\n"
+
+
+def test_a_definition_in_angle_brackets_is_read_as_in_an_inline_link(tmp_path, capsys):
+    address = r"<a\>b&amp;c.md>"
+    page = tmp_path / "page.md"
+    page.write_text(f"[x]({address})\n[id]\n\n[id]: {address}\n", encoding="utf-8")
+
+    assert main(["--list", str(page)]) == 0
+
+    assert capsys.readouterr().out == f"{page}:1: a>b&c.md\n{page}:2: a>b&c.md\n"
+
+
 @pytest.mark.parametrize(
     "text",
     [
@@ -678,7 +710,13 @@ def test_a_definition_gives_its_address_only(tmp_path, capsys, definition, targe
         "[id]\n\n    [id]: b.md",
         "[id]\n\ntext [id]: b.md",
         "[id]\n\n[id]:\nb.md",
-        "[id]\n\n[id]: <b.md>",
+        "[id]\n\n[id]: <b.md> more text",
+        '[id]\n\n[id]: <b.md> "Title" more',
+        '[id]\n\n[id]: <b.md>"Title"',
+        "[id]\n\n[id]: <b.md>c.md",
+        "[id]\n\n[id]: <b.md",
+        "[id]\n\n[id]: <a<b.md>",
+        "[id]\n\n[id]: <a\nb.md>",
         "[ ]\n\n[ ]: b.md",
     ],
 )
