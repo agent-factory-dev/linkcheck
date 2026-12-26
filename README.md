@@ -75,6 +75,8 @@ Each broken link has four keys: `file`, `line` (a number), `link` and `reason`, 
 
 `file` is the path from the folder in the environment variable `GITHUB_WORKSPACE`, which GitHub Actions sets, or from the current folder if that is not set or empty. A broken link in a file outside that folder or in standard input has neither `file` nor `line`: `::error title=linkcheck::-:3: missing.md: file not found`. The same goes for a file or folder to read that does not exist and a file that cannot be read, whose messages are printed on standard output too, and not on standard error: `::error title=linkcheck::docs/gone.md: no such file`. In the message, `%` and line breaks are escaped as GitHub expects (`%25`, `%0D`, `%0A`), and in `file` also `:` and `,` (`%3A`, `%2C`).
 
+A broken link in a file that is a symlink is marked in the file that the symlink points to, because the line of the link is there. If that file is outside the folder that paths start from, `file` and `line` are left out. The path at the start of the message is the one that was checked, here `AGENTS.md`, a symlink to `CLAUDE.md`: `::error title=linkcheck,file=CLAUDE.md,line=3::AGENTS.md:3: missing.md: file not found`. It is there because links are looked up from the folder of the symlink: a link can be broken from that folder and right from the file's own.
+
 GitHub shows at most 10 errors for each step as annotations; all of them are in the log of the step. A run without a problem prints nothing on standard output, and the exit code is the same as in the text format. `--format github` cannot be used together with `--list` or `--count`.
 
 `--list` prints every link and checks none, so it makes no web request: `page.md:12: docs/b.md`.

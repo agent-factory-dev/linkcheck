@@ -131,6 +131,84 @@ def test_a_workspace_named_through_a_symlink_is_the_same_folder(folder, monkeypa
 
 
 @pytest.mark.parametrize(
+    ("symlinks", "target"),
+    [
+        ({"AGENTS.md": "CLAUDE.md"}, "CLAUDE.md"),
+        ({"AGENTS.md": "docs/CLAUDE.md"}, "docs/CLAUDE.md"),
+        ({"AGENTS.md": "docs/link.md", "docs/link.md": "../CLAUDE.md"}, "CLAUDE.md"),
+    ],
+    ids=["same folder", "other folder", "other symlink"],
+)
+def test_a_broken_link_in_a_symlink_is_marked_in_the_file_it_points_to(
+    folder, github, symlinks, target
+):
+    write(folder / target, "# Title\n\n[a](missing.md)\n")
+    (folder / "docs").mkdir(exist_ok=True)
+    for name, points_to in symlinks.items():
+        (folder / name).symlink_to(points_to)
+
+    assert github("AGENTS.md") == (
+        1,
+        f"::error title=linkcheck,file={target},line=3::AGENTS.md:3: missing.md: file not found\n",
+    )
+
+
+def test_a_symlink_to_a_file_outside_the_workspace_has_no_file_and_no_line(folder, github):
+    write(folder.parent / "other" / "page.md")
+    (folder / "link.md").symlink_to("../other/page.md")
+
+    assert github("link.md") == (
+        1,
+        "::error title=linkcheck::link.md:1: missing.md: file not found\n",
+    )
+
+
+def test_a_symlink_outside_the_workspace_is_marked_in_its_file_in_the_workspace(folder, github):
+    write(folder / "docs" / "page.md")
+    (folder.parent / "link.md").symlink_to("repo/docs/page.md")
+
+    assert github("../link.md") == (
+        1,
+        "::error title=linkcheck,file=docs/page.md,line=1::"
+        "../link.md:1: missing.md: file not found\n",
+    )
+
+
+def test_a_link_broken_only_from_the_folder_of_the_symlink_is_marked_in_the_file(folder, github):
+    write(folder / "README.md", "[ok](docs/real.md)\n")
+    write(folder / "docs" / "real.md", "# Real\n")
+    (folder / "docs" / "idx.md").symlink_to("../README.md")
+
+    assert github("README.md", "docs/idx.md") == (
+        1,
+        "::error title=linkcheck,file=README.md,line=1::"
+        "docs/idx.md:1: docs/real.md: file not found\n",
+    )
+
+
+@pytest.mark.parametrize(
+    ("output_format", "out"),
+    [
+        ("text", "docs/link.md:3: missing.md: file not found\n"),
+        (
+            "json",
+            '[{"file": "docs/link.md", "line": 3, "link": "missing.md", '
+            '"reason": "file not found"}]\n',
+        ),
+    ],
+)
+def test_the_other_formats_name_a_symlink_as_given(folder, capsys, output_format, out):
+    write(folder / "page.md", "# Title\n\n[a](missing.md)\n")
+    (folder / "docs").mkdir()
+    (folder / "docs" / "link.md").symlink_to("../page.md")
+
+    status = main(["--format", output_format, "docs/link.md"])
+
+    captured = capsys.readouterr()
+    assert (status, captured.out, captured.err) == (1, out, "1 link checked, 1 broken\n")
+
+
+@pytest.mark.parametrize(
     ("name", "in_file", "in_message"),
     [
         ("a,b.md", "a%2Cb.md", "a,b.md"),
