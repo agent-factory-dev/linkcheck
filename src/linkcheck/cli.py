@@ -644,12 +644,13 @@ def print_summary(checked: int, broken: int) -> None:
 def workspace_path(path: Path) -> str | None:
     """The path of a file from the folder that GitHub reads paths from, or None when outside it.
 
-    That is the folder in `GITHUB_WORKSPACE`, or the current one when that is not set or empty.
+    That is the folder in `GITHUB_WORKSPACE`, or the current one when that is not set or empty. For
+    a symlink it is the path of the file that it points to.
     """
     root = os.path.realpath(os.environ.get("GITHUB_WORKSPACE") or os.curdir)
-    # The real folder, as for `root`: either can be named through a symlink. The file keeps its own
-    # name: when it is a symlink itself, it is still the file that was read.
-    file = Path(os.path.realpath(path.parent), path.name)
+    # The real path, as for `root`: either can be named through a symlink. The file can be a symlink
+    # itself: Git stores that as one line, so only the file it points to has the line of a link.
+    file = Path(os.path.realpath(path))
     return file.relative_to(root).as_posix() if file.is_relative_to(root) else None
 
 
