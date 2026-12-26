@@ -137,12 +137,11 @@ TITLED_LINK_OR_COMMENT = re.compile(
     rf"(?:(?P<before_title>{BEFORE_TITLE})(?P<title>{TITLE_AT_END}))?"
     rf"|{COMMENT}"
 )
-# A backslash escape or a character reference (`&amp;`, `&#38;`, `&#x26;`) in an address. One
+# A character reference (`&amp;`, `&#38;`, `&#x26;`) in an address.
+REFERENCE = re.compile(r"&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]*);")
+# A backslash escape or a character reference in the address of a link that is not bare. One
 # pattern for both: an escaped `&` starts no reference, and a decoded backslash escapes nothing.
-ESCAPE_OR_REFERENCE = re.compile(
-    rf"\\([{re.escape(string.punctuation)}])"
-    r"|(&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]*);)"
-)
+ESCAPE_OR_REFERENCE = re.compile(rf"\\([{re.escape(string.punctuation)}])|({REFERENCE.pattern})")
 # The Unicode categories of control characters, line and paragraph separators, and surrogates. A
 # reference to one stays as written: the output has one line for each link, and is UTF-8.
 NOT_DECODED = ("Cc", "Zl", "Zp", "Cs")
@@ -207,6 +206,11 @@ def unescape_address(written: str) -> str:
         return decode_reference(reference) if escaped is None else escaped
 
     return ESCAPE_OR_REFERENCE.sub(replace, written)
+
+
+def decode_bare_address(written: str) -> str:
+    """The bare address with its character references decoded; a backslash in it is kept."""
+    return REFERENCE.sub(lambda match: decode_reference(match[0]), written)
 
 
 def find_definitions(text: str) -> tuple[dict[str, str], list[tuple[int, int]]]:
@@ -347,7 +351,7 @@ def find_links(text: str) -> list[tuple[str, int]]:
     Each target comes with a line, counted from 1: the one that the target of an inline link or a
     bare address starts on, or that the id in a reference-style link starts on. Links in HTML
     comments are left out. A target is without the backslashes that escape in it, and its character
-    references are decoded; a bare address is kept as it is written.
+    references are decoded; in a bare address no backslash escapes, so each one is kept.
     """
     text = drop_comments(text)
     addresses, definitions = find_definitions(text)
@@ -359,7 +363,9 @@ def find_links(text: str) -> list[tuple[str, int]]:
     overlapping: list[tuple[int, int, int, str | None]] = [
         (start, end, start, None) for start, end in definitions
     ]
-    overlapping += [(*match.span(), match.start(1), match[1]) for match in bare]
+    overlapping += [
+        (*match.span(), match.start(1), decode_bare_address(match[1])) for match in bare
+    ]
     # Reference-style links stand between the inline links and the definitions, never in them.
     position = 0
     for start, end in [*sorted(taken), (len(text), len(text))]:

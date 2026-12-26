@@ -268,6 +268,13 @@ def test_an_address_is_encoded_for_the_request_and_printed_as_written(web, check
     assert check(f"[a]({address})\n") == (1, f"page.md:1: {address}: 404\n")
 
 
+def test_a_bare_address_is_requested_with_its_character_references_decoded(web, check):
+    web.answers = {"https://example.com/?a=1&b=2": 200}
+
+    assert check("<https://example.com/?a=1&amp;b=2>\n") == (0, "")
+    assert web.sent == [("HEAD", "https://example.com/?a=1&b=2")]
+
+
 def test_broken_web_links_and_files_are_printed_in_the_order_of_the_page(web, check):
     web.answers = {"https://example.com/1": 404, "https://example.com/2": 200, PAGE: 500}
 
