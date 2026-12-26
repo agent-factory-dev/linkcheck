@@ -322,6 +322,53 @@ def test_comments_and_backslashes_around_and_in_a_bare_address(tmp_path, capsys,
     )
 
 
+@pytest.mark.parametrize(
+    ("written", "target"),
+    [
+        ("https://example.com/?a=1&amp;b=2", "https://example.com/?a=1&b=2"),
+        ("https://example.com/?a=1&#38;b=2", "https://example.com/?a=1&b=2"),
+        ("https://example.com/?a=1&#x26;b=2", "https://example.com/?a=1&b=2"),
+        # Decoded once.
+        ("https://example.com/?a=1&amp;amp;b=2", "https://example.com/?a=1&amp;b=2"),
+        # Decoded after the address is found: the character does not end it.
+        ("https://example.com/a&gt;b", "https://example.com/a>b"),
+        # A backslash is kept, and does not escape the reference after it.
+        (r"https://example.com/a\_b?a=1\&amp;b=2", r"https://example.com/a\_b?a=1\&b=2"),
+    ],
+)
+def test_a_character_reference_in_a_bare_address_is_decoded(tmp_path, capsys, written, target):
+    page = tmp_path / "page.md"
+    page.write_text(f"<{written}> [b](b.md)\n", encoding="utf-8")
+
+    assert main(["--list", str(page)]) == 0
+
+    assert capsys.readouterr().out == f"{page}:1: {target}\n{page}:1: b.md\n"
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        r"https://example.com/a\_b\\c",
+        # Without the closing `;` it is not a reference.
+        "https://example.com/?a=1&copy=2",
+        "https://example.com/a&nosuch;b",
+        # A line break or another control character would break up the output.
+        "https://example.com/a&#10;b",
+        "https://example.com/a&#xD;b",
+        "https://example.com/a&Tab;b",
+        "https://example.com/a&#0;b",
+        "https://example.com/a&#x2028;b",
+    ],
+)
+def test_a_backslash_or_an_undecoded_reference_in_a_bare_address_is_kept(tmp_path, capsys, address):
+    page = tmp_path / "page.md"
+    page.write_text(f"<{address}>\n", encoding="utf-8")
+
+    assert main(["--list", str(page)]) == 0
+
+    assert capsys.readouterr().out == f"{page}:1: {address}\n"
+
+
 @pytest.mark.parametrize("mark", string.punctuation)
 def test_each_punctuation_mark_can_be_escaped_in_the_address(tmp_path, capsys, mark):
     page = tmp_path / "page.md"
