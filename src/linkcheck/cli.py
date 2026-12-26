@@ -541,10 +541,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--format",
-        choices=["text", "json"],
+        choices=["text", "json", "github"],
         default="text",
         help="how to print the broken links: text is one line for each, json is one JSON list for "
-        "all files; json cannot be used with --list or --count (default: %(default)s)",
+        "all files, github is one GitHub workflow command for each, which GitHub Actions shows on "
+        "its line in a pull request; json and github cannot be used with --list or --count "
+        "(default: %(default)s)",
     )
     parser.add_argument(
         "--offline",
@@ -576,10 +578,10 @@ def main(argv: list[str] | None = None) -> int:
         "in subfolders except dot folders and node_modules; - reads standard input",
     )
     args = parser.parse_args(argv)
-    if args.format == "json" and (args.list or args.count):
-        # The JSON is a list of broken links, and these two look for none.
+    if args.format != "text" and (args.list or args.count):
+        # The other formats are for broken links, and these two look for none.
         option = "--list" if args.list else "--count"
-        parser.error(f"argument --format: json not allowed with argument {option}")
+        parser.error(f"argument --format: {args.format} not allowed with argument {option}")
     # After the arguments are parsed, so that `--help` and `--version` work with a bad file.
     try:
         ignore, timeout = read_config()
@@ -618,6 +620,29 @@ def print_error(message: str) -> None:
         send_to_devnull(sys.stderr)
 
 
+def workspace_path(path: Path) -> str | None:
+    """The path of a file from the folder that GitHub reads paths from, or None when outside it.
+
+    That is the folder in `GITHUB_WORKSPACE`, or the current one when that is not set or empty.
+    """
+    root = os.path.realpath(os.environ.get("GITHUB_WORKSPACE") or os.curdir)
+    # The real folder, as for `root`: either can be named through a symlink. The file keeps its own
+    # name: when it is a symlink itself, it is still the file that was read.
+    file = Path(os.path.realpath(path.parent), path.name)
+    return file.relative_to(root).as_posix() if file.is_relative_to(root) else None
+
+
+def github_command(message: str, file: str | None = None, line: int = 0) -> str:
+    """The GitHub workflow command that shows an error, on a line of a file if one is given."""
+    # `%` first: the others put a `%` in.
+    message = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    if file is None:
+        return f"::error title=linkcheck::{message}"
+    file = file.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    file = file.replace(":", "%3A").replace(",", "%2C")
+    return f"::error title=linkcheck,file={file},line={line}::{message}"
+
+
 def markdown_files(folder: Path) -> list[Path]:
     """The markdown files in a folder and its subfolders, sorted by path."""
     found = []
@@ -650,6 +675,13 @@ def print_links(args: argparse.Namespace) -> int:
     # Request each web address once. The cache is made here, so that it ends with the run.
     check_web_once = cache(lambda address: web_problem(address, args.timeout))
     already_read: set[str] = set()
+
+    def print_unread(message: str) -> None:
+        if args.format == "github":
+            print(github_command(message))
+        else:
+            print_error(message)
+
     for name in expand_folders(args.files):
         path = Path(name)
         # Standard input is no file: it has no place, and is read each time it is named.
@@ -665,12 +697,12 @@ def print_links(args: argparse.Namespace) -> int:
         except (FileNotFoundError, IsADirectoryError):
             # Only an empty name is still a folder here: `Path("")` is the current one.
             # `name`, not `path`: Path normalizes, and the message shows the path as given.
-            print_error(f"{name}: no such file")
+            print_unread(f"{name}: no such file")
             status = 1
             continue
         except (OSError, UnicodeDecodeError) as error:
             reason = error.strerror if isinstance(error, OSError) else "not valid UTF-8"
-            print_error(f"{name}: cannot be read: {reason}")
+            print_unread(f"{name}: cannot be read: {reason}")
             status = 1
             continue
         if place is not None:
@@ -691,10 +723,14 @@ def print_links(args: argparse.Namespace) -> int:
             if problem is None:
                 continue
             status = 1
+            message = f"{path}:{line}: {link}: {problem}"
             if args.format == "json":
                 broken.append({"file": str(path), "line": line, "link": link, "reason": problem})
+            elif args.format == "github":
+                file = None if place is None else workspace_path(path)
+                print(github_command(message, file, line))
             else:
-                print(f"{path}:{line}: {link}: {problem}")
+                print(message)
     if args.format == "json":
         try:
             print(json.dumps(broken), flush=True)
