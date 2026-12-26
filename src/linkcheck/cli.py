@@ -1,7 +1,8 @@
 """The `linkcheck` command: report the relative links in markdown files that point to no file or
 to no heading, and the web links that cannot be reached or answer with an error. Inline links
 (`[text](address)`), reference-style links (`[text][id]`, `[id][]`, `[id]`) and bare web addresses
-in angle brackets (`<https://example.com>`) are all read."""
+in angle brackets (`<https://example.com>`) are all read, and so are pictures (`![text](address)`)
+and the link around a picture (`[![text](address)](address)`)."""
 
 import argparse
 import json
@@ -11,13 +12,14 @@ import string
 import sys
 import tomllib
 import unicodedata
+from collections import deque
 from collections.abc import Callable, Iterator
 from functools import cache, cached_property
 from html.entities import html5
 from importlib.metadata import version
 from pathlib import Path
 from threading import TIMEOUT_MAX
-from typing import TextIO
+from typing import NamedTuple, TextIO
 from urllib.parse import unquote
 
 from linkcheck.headings import find_anchors, normalize
@@ -27,8 +29,10 @@ from linkcheck.web import web_problem
 TITLE = r""""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\)"""
 # An odd number of backslashes before a `[` or `<` escapes it; pairs are escaped backslashes.
 UNESCAPED = r"(?<!\\)(?:\\\\)*"
-# A link's text; a backslash escapes a `]` in it. `[\s\S]`, not `.`: a backslash can end a line.
-TEXT = r"(?:\\[\s\S]|[^\]\\])*"
+# An unescaped `[`, and the text after it, up to a `]`. A backslash escapes a `]` in the text.
+# `[\s\S]`, not `.`: a backslash can end a line.
+OPENING = re.compile(rf"{UNESCAPED}\[")
+TEXT = re.compile(r"(?:\\[\s\S]|[^\]\\])*+")
 # One character of a link's address; a backslash escapes an ASCII punctuation mark in it. Repeat it
 # with a possessive `++`: it never goes back to read the backslash of an escaped `)` as itself.
 ADDRESS_CHAR = rf"(?:\\[{re.escape(string.punctuation)}]|[^()\s])"
@@ -51,17 +55,15 @@ def address(char: str) -> str:
 # One character of an address in angle brackets, `<my file.md>`. Repeat it possessively too. As in
 # Markdown, an unescaped `<` or a line break cannot stand in it.
 BRACKETED_CHAR = rf"(?:\\[{re.escape(string.punctuation)}]|[^<>\r\n])"
-# The address is the first group when it stands in angle brackets, else the second one. A plain
-# address never starts with an unescaped `<`.
-INLINE_LINK = (
-    rf"{UNESCAPED}\[{TEXT}\]"
+# What follows the text of an inline link: `(address "title")`. The address is the first group when
+# it stands in angle brackets, else the second one. A plain address never starts with an unescaped
+# `<`.
+INLINE_TARGET = (
     rf"\(\s*(?:<({BRACKETED_CHAR}++)>|(?!<)({address(ADDRESS_CHAR)}))(?:\s+(?:{TITLE}))?\s*\)"
 )
+TARGET = re.compile(INLINE_TARGET)
 # A web address on its own, `<https://example.com>`. A backslash in it escapes nothing.
-BARE_ADDRESS = rf"{UNESCAPED}<((?i:https?://)[^\s<>]+)>"
-# One pattern, scanned once: an address in the text, target or title of an inline link is not found
-# a second time. A bare address is the third group.
-INLINE_LINK_OR_BARE_ADDRESS = re.compile(rf"{INLINE_LINK}|{BARE_ADDRESS}")
+BARE_ADDRESS = re.compile(rf"{UNESCAPED}<((?i:https?://)[^\s<>]+)>")
 # The id of a reference-style link. No bracket in it, and none in the text before `[id]` either: in
 # `[a [b] c][id]` the `[id]` is found on its own, with the same address.
 ID = r"(?:\\[\s\S]|[^\[\]\\])+"
@@ -71,20 +73,66 @@ REFERENCE_LINK = re.compile(rf"{UNESCAPED}\[({ID})\](?:\[({ID})?\])?")
 # in the address: no parentheses stand around it here. `<address>` is not supported.
 DEFINITION = re.compile(rf" {{0,3}}\[(?!\s*[\]^])({ID})\]:\s*(?!<)(\S++)(?:\s+(?:{TITLE}))?\s*")
 LINE = re.compile(r"^.+", re.MULTILINE)
+
+
+def alt_text(char: str) -> str:
+    """The pattern of the text of a picture: characters that match `char`, and pairs of brackets."""
+    return rf"(?:{char}|\[(?:{char})*+\])*+"
+
+
+def link_with_picture(char: str, target: str) -> str:
+    """The pattern of a link from its `[` to the end of its text, when a picture stands in that.
+
+    `char` matches a character of the text that is no bracket, `target` what follows the text of an
+    inline link. Brackets stand in the text only in pairs, and no pair is an inline link: a link
+    cannot stand in another one. So the search stops at the first `[` that is never closed, and many
+    of them do not make it slow. The `[` of a picture, after an unescaped `!`, starts no link.
+    """
+    pair = rf"\[(?:{char})*+\](?!{target})"
+    # `target` is not tried twice at one place: that takes long when no `(` in a file is closed.
+    picture = rf"!\[{alt_text(char)}\](?:{target}|{pair}|(?!\[))"
+    return (
+        rf"{UNESCAPED}(?<!(?<!\\)!)\[(?:(?!!\[)(?:{char}|{pair}))*+(?=!\[)"
+        rf"(?:{picture}|{pair}|{char})*+"
+    )
+
+
+# A character of a text that is no bracket. An escaped bracket is none.
+NO_BRACKET = r"\\[\s\S]|[^\[\]\\]"
+LINK_WITH_PICTURE = re.compile(rf"{link_with_picture(NO_BRACKET, INLINE_TARGET)}(?=\][(\[])")
+# In the text of such a link: a picture, with its target (`inline`) or in the reference style, or
+# another reference-style link. Escapes match too, so that an escaped `!` or `[` starts none.
+PICTURE_OR_REFERENCE = re.compile(
+    rf"\\[\s\S]|(?P<picture>!)\[(?P<alt>{alt_text(NO_BRACKET)})\]"
+    rf"(?:(?P<inline>{INLINE_TARGET})|\[(?P<picture_id>{ID})?\])?"
+    rf"|\[(?P<text>{ID})\](?:\[(?P<id>{ID})?\])?"
+)
+# The id after the text of a reference-style link.
+LABEL = re.compile(rf"\[({ID})\]")
 # An HTML comment, over any number of lines; one that is never closed does not match.
 # `<!-->` and `<!--->` are whole comments too.
 COMMENT = rf"{UNESCAPED}<!--(?:-?>|[\s\S]*?-->)"
 GAP = rf"(?:\s|{COMMENT})"
-# A link up to its title, then the title. Comments can stand anywhere in the link but in its title,
-# and a `]` or `)` in a comment does not count. The possessive `*+` and `++` keep a comment whole:
-# they never go back into it to read it as text. The brackets of `<>` can be empty here: that is no
+# The target of a link up to its title. Comments can stand anywhere in a link but in its title, and
+# a `]` or `)` in a comment does not count. The possessive `*+` and `++` keep a comment whole: they
+# never go back into it to read it as text. The brackets of `<>` can be empty here: that is no
 # address to list, but its title is still a title.
-TITLED_LINK = (
-    rf"({UNESCAPED}\[(?:{COMMENT}|\\[\s\S]|[^\]\\])*+\]"
-    rf"\({GAP}*+(?:<{BRACKETED_CHAR}*+>|(?!<){address(rf'(?:(?!{COMMENT}){ADDRESS_CHAR})')}){GAP}++)"
-    rf"({TITLE})(?={GAP}*+\))"
+COMMENTED_ADDRESS = (
+    rf"\({GAP}*+(?:<{BRACKETED_CHAR}*+>|(?!<){address(rf'(?:(?!{COMMENT}){ADDRESS_CHAR})')})"
 )
-TITLED_LINK_OR_COMMENT = re.compile(rf"{TITLED_LINK}|{COMMENT}")
+COMMENTED_TARGET = rf"{COMMENTED_ADDRESS}(?:{GAP}++(?:{TITLE}))?{GAP}*+\)"
+BEFORE_TITLE = rf"\]{COMMENTED_ADDRESS}{GAP}++"
+TITLE_AT_END = rf"(?:{TITLE})(?={GAP}*+\))"
+# In this order: a link with a picture in its text and with a title; the `[` and the text of any
+# other link, with the rest up to the end of the title if it has one; a comment. The second one
+# matches without a title too, so that a text is not read again from each `[` in it.
+TITLED_LINK_OR_COMMENT = re.compile(
+    rf"(?P<around>{link_with_picture(rf'{COMMENT}|{NO_BRACKET}', COMMENTED_TARGET)}{BEFORE_TITLE})"
+    rf"(?P<around_title>{TITLE_AT_END})"
+    rf"|(?P<text>{UNESCAPED}\[(?:{COMMENT}|\\[\s\S]|[^\]\\])*+)"
+    rf"(?:(?P<before_title>{BEFORE_TITLE})(?P<title>{TITLE_AT_END}))?"
+    rf"|{COMMENT}"
+)
 # A backslash escape or a character reference (`&amp;`, `&#38;`, `&#x26;`) in an address. One
 # pattern for both: an escaped `&` starts no reference, and a decoded backslash escapes nothing.
 ESCAPE_OR_REFERENCE = re.compile(
@@ -115,14 +163,21 @@ def drop_comments(text: str) -> str:
         return re.sub(r"[^\n]", " ", comment[0])
 
     def replace(match: re.Match[str]) -> str:
-        before_title, title = match.groups()
-        return blank(match) if title is None else re.sub(COMMENT, blank, before_title) + title
+        if match["around"] is not None:
+            # The pictures in the text can have titles too.
+            return TITLED_LINK_OR_COMMENT.sub(replace, match["around"]) + match["around_title"]
+        if match["text"] is not None:
+            before_title = match["text"] + (match["before_title"] or "")
+            return re.sub(COMMENT, blank, before_title) + (match["title"] or "")
+        return blank(match)
 
     # A `<!--` after the last `-->` is never closed. Stop at the first one: looking for the end of
     # each of them again from every `[` before it is very slow on a file with many of both.
     unclosed = text.find("<!--", text.rfind("-->") + 1)
     if unclosed == -1:
         unclosed = len(text)
+    if "<!--" not in text[:unclosed]:
+        return text
     return TITLED_LINK_OR_COMMENT.sub(replace, text[:unclosed]) + text[unclosed:]
 
 
@@ -163,13 +218,127 @@ def find_definitions(text: str) -> tuple[dict[str, str], list[tuple[int, int]]]:
     return addresses, spans
 
 
+def read_target(target: re.Match[str]) -> tuple[int, str]:
+    """The place and the address of a match of `TARGET`."""
+    group = 2 if target[1] is None else 1
+    return target.start(group), unescape_address(target[group])
+
+
+class LinkWithPicture(NamedTuple):
+    """A link with one or more pictures in its text."""
+
+    start: int
+    # For a link that ends in `[id]`, the start of that: it is found as a link of its own.
+    end: int
+    # The place and the address of the link and of each picture, when they are inline.
+    found: list[tuple[int, str]]
+    # The spans in it that hold no reference-style link or picture.
+    taken: list[tuple[int, int]]
+
+
+def find_link_with_picture(
+    text: str, position: int, addresses: dict[str, str]
+) -> LinkWithPicture | None:
+    """The first link from `position` on that has a picture in its text."""
+
+    def is_defined(id_text: str, label: str | None) -> bool:
+        # With no id in the second brackets, the first ones have it.
+        return normalize(label if label and label.strip() else id_text) in addresses
+
+    while match := LINK_WITH_PICTURE.search(text, position):
+        # When this is no link after all, one can still start at a later bracket.
+        position = match.start() + 1
+        end = match.end() + 1
+        found = []
+        taken = []
+        target = TARGET.match(text, end)
+        if target is None:
+            label = LABEL.match(text, end)
+            # In `[text][id](a.md)` the link is `[id](a.md)`.
+            if not label or not is_defined(label[1], None) or TARGET.match(text, label.end()):
+                continue
+        has_picture = has_link = False
+        for part in PICTURE_OR_REFERENCE.finditer(text, match.start(), match.end()):
+            if part["inline"] is not None:
+                found.append(read_target(TARGET.match(text, part.start("inline"))))
+                taken.append(part.span())
+                has_picture = True
+            elif part["picture"] is not None:
+                has_picture |= is_defined(part["alt"], part["picture_id"])
+            elif part["text"] is not None:
+                has_link |= is_defined(part["text"], part["id"])
+        # With a link in the text, the brackets around it are plain text.
+        if has_link or not has_picture:
+            continue
+        if target is not None:
+            found.append(read_target(target))
+            taken.append((match.end(), target.end()))
+            end = target.end()
+        return LinkWithPicture(match.start(), end, found, taken)
+    return None
+
+
+def find_inline_links(
+    text: str, addresses: dict[str, str]
+) -> tuple[list[tuple[int, str]], list[tuple[int, int]], list[re.Match[str]]]:
+    """The inline links, as places and addresses, the spans they take, and the bare addresses.
+
+    The text is read once, from left to right: an address in the text, target or title of an inline
+    link is not found a second time, except that of a picture in the text.
+    """
+    found = []
+    taken = []
+    bare = []
+    waiting = deque(BARE_ADDRESS.finditer(text))
+    position = 0
+
+    def read_bare_addresses(end: int) -> None:
+        """Take the bare addresses that start before `end`, but not in a link that is read."""
+        nonlocal position
+        while waiting and waiting[0].start() < end:
+            match = waiting.popleft()
+            if match.start() >= position:
+                bare.append(match)
+                position = match.end()
+
+    around = find_link_with_picture(text, 0, addresses)
+    while opening := OPENING.search(text, position):
+        start = opening.start()
+        read_bare_addresses(start)
+        if position > start:
+            # The bracket is a part of a bare address.
+            continue
+        text_end = TEXT.match(text, opening.end()).end()
+        if around and around.start < start:
+            around = find_link_with_picture(text, start, addresses)
+        if around and around.start < text_end:
+            # Any bracket between `start` and this link is never closed.
+            read_bare_addresses(around.start)
+            if position <= around.start:
+                found += around.found
+                taken += around.taken
+                position = around.end
+        elif target := TARGET.match(text, text_end + 1):
+            found.append(read_target(target))
+            taken.append((start, target.end()))
+            position = target.end()
+        else:
+            # No link starts at this bracket, nor at any other one before the `]`.
+            read_bare_addresses(text_end)
+            position = max(position, text_end)
+    read_bare_addresses(len(text))
+    return found, taken, bare
+
+
 def find_links(text: str) -> list[tuple[str, int]]:
     """The targets of all links, in the order of the text.
 
     Inline links are `[text](target "title")`, title optional. Reference-style links are
     `[text][id]`, `[id][]` and `[id]`, with a line `[id]: target "title"` anywhere in the text.
-    They count where they are used, not where the id is defined. Bare web addresses in angle
-    brackets, `<http://...>` and `<https://...>`, are links too, except inside another link.
+    They count where they are used, not where the id is defined. A picture, `![text](target)` or
+    `![text][id]`, is a link too, and so is the link around it: `[![text](target)](target)`. Bare
+    web addresses in angle brackets, `<http://...>` and `<https://...>`, are links too, except
+    inside another link.
 
     Each target comes with a line, counted from 1: the one that the target of an inline link or a
     bare address starts on, or that the id in a reference-style link starts on. Links in HTML
@@ -177,22 +346,16 @@ def find_links(text: str) -> list[tuple[str, int]]:
     references are decoded; a bare address is kept as it is written.
     """
     text = drop_comments(text)
-    addresses, taken = find_definitions(text)
+    addresses, definitions = find_definitions(text)
     # The place of each link, and its target.
-    found = []
+    found, taken, bare = find_inline_links(text, addresses)
+    taken += definitions
     # The start, end, place and target of what a bare address can overlap, and of bare addresses.
     # A definition is no link: it has no target.
     overlapping: list[tuple[int, int, int, str | None]] = [
-        (start, end, start, None) for start, end in taken
+        (start, end, start, None) for start, end in definitions
     ]
-    for match in INLINE_LINK_OR_BARE_ADDRESS.finditer(text):
-        if match[3] is not None:
-            overlapping.append((*match.span(), match.start(3), match[3]))
-            continue
-        # The start of the target, not of the match: the text of a link can span lines.
-        group = 2 if match[1] is None else 1
-        found.append((match.start(group), unescape_address(match[group])))
-        taken.append(match.span())
+    overlapping += [(*match.span(), match.start(1), match[1]) for match in bare]
     # Reference-style links stand between the inline links and the definitions, never in them.
     position = 0
     for start, end in [*sorted(taken), (len(text), len(text))]:
