@@ -61,7 +61,7 @@ def check(tmp_path, monkeypatch, capsys):
 
     def run(text, *options):
         (tmp_path / "page.md").write_text(text, encoding="utf-8")
-        status = main([*options, "page.md"])
+        status = main(["--quiet", *options, "page.md"])
         captured = capsys.readouterr()
         assert captured.err == ""
         return status, captured.out
@@ -243,7 +243,7 @@ def test_links_and_files_after_a_timeout_are_still_checked(
     assert captured.out == (
         f"a.md:1: {slow}: timed out\na.md:2: {gone}: 404\nb.md:1: {gone}: 404\n"
     )
-    assert captured.err == ""
+    assert captured.err == "3 links checked, 3 broken\n"
     methods = ["HEAD", "GET"] if refused_head else ["HEAD"]
     assert web.sent == [*((method, slow) for method in methods), ("HEAD", gone)]
 

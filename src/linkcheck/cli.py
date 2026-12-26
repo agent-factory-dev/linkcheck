@@ -422,6 +422,13 @@ def read_anchors(path: str) -> set[str] | None:
         return None
 
 
+def is_checked(link: str, offline: bool) -> bool:
+    """Whether a link is of a kind that is checked: a relative one, or a web link if not offline."""
+    if WEB_LINK.match(link):
+        return not offline
+    return NOT_RELATIVE.match(link) is None
+
+
 class Page:
     """A markdown text whose relative links are looked up from `folder`.
 
@@ -444,12 +451,10 @@ class Page:
     def anchors(self) -> set[str]:
         return find_anchors(self.text)
 
-    def find_problem(self, link: str, offline: bool) -> str | None:
-        """Why a link in the page is broken, or None when it is not."""
+    def find_problem(self, link: str) -> str | None:
+        """Why a link for which `is_checked` is true is broken, or None when it is not."""
         if WEB_LINK.match(link):
-            return None if offline else self.check_web(link.partition("#")[0])
-        if NOT_RELATIVE.match(link):
-            return None
+            return self.check_web(link.partition("#")[0])
         path = linked_path(link, self.folder)
         # `os.path.exists`, not `Path.exists`: on Python 3.12 that can raise for an address that
         # cannot be a file name.
@@ -572,6 +577,13 @@ def main(argv: list[str] | None = None) -> int:
         "also with a / in it; can be repeated; quote it, so that the shell does not expand the *",
     )
     parser.add_argument(
+        "--quiet",
+        action="store_true",
+        help="leave out the last line on standard error, which says how many links were checked "
+        "and how many of them are broken: 12 links checked, 2 broken; --list and --count never "
+        "print it",
+    )
+    parser.add_argument(
         "files",
         nargs="+",
         help="markdown files to read, and folders to read the .md and .markdown files in, also "
@@ -591,15 +603,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.timeout is None:
         args.timeout = timeout
     try:
-        status = print_links(args)
-        # Flush here: when Python does it at exit, a closed pipe can no longer be caught.
-        # `print`, not `sys.stdout.flush()`: `sys.stdout` is None when it is closed at the start.
-        print(end="", flush=True)
+        return print_links(args)
     except BrokenPipeError:
         # The reader of stdout is gone; `print_links` handles a closed stderr itself.
         send_to_devnull(sys.stdout)
         return 1
-    return status
 
 
 def send_to_devnull(stream: TextIO) -> None:
@@ -617,6 +625,19 @@ def print_error(message: str) -> None:
         if sys.stderr is None:
             raise
         # Only the messages have no reader; the links of the other files are still wanted.
+        send_to_devnull(sys.stderr)
+
+
+def print_summary(checked: int, broken: int) -> None:
+    """Print how many links were checked and are broken to stderr, or drop it when that fails."""
+    # Without a stderr, `print` would use stdout.
+    if sys.stderr is None:
+        return
+    links = "link" if checked == 1 else "links"
+    try:
+        print(f"{checked} {links} checked, {broken} broken", file=sys.stderr)
+    except OSError:
+        # The reader is gone, or the disk is full: this line must not change the exit code.
         send_to_devnull(sys.stderr)
 
 
@@ -666,8 +687,12 @@ def expand_folders(names: list[str]) -> Iterator[str]:
 
 
 def print_links(args: argparse.Namespace) -> int:
-    """Print the broken links of each file, or all links or their number; return the exit code."""
+    """Print the broken links of each file, or all links or their number; return the exit code.
+
+    After a check, the numbers of checked and broken links go to stderr.
+    """
     status = 0
+    checked_count = broken_count = 0
     # The broken links of all files, for `--format json`.
     broken: list[dict[str, str | int]] = []
     # Many links can point to headings of one file: keep the anchors found at each real path.
@@ -719,9 +744,13 @@ def print_links(args: argparse.Namespace) -> int:
             if args.list:
                 print(f"{path}:{line}: {link}")
                 continue
-            problem = page.find_problem(link, args.offline)
+            if not is_checked(link, args.offline):
+                continue
+            checked_count += 1
+            problem = page.find_problem(link)
             if problem is None:
                 continue
+            broken_count += 1
             status = 1
             message = f"{path}:{line}: {link}: {problem}"
             if args.format == "json":
@@ -738,4 +767,11 @@ def print_links(args: argparse.Namespace) -> int:
             # Even `[]` is output, unlike in text format: a run without a broken link must still
             # end with 0 when the reader of stdout is gone.
             send_to_devnull(sys.stdout)
+            return status
+    # Flush here: when Python does it at exit, a closed pipe can no longer be caught. And before the
+    # summary, which is not printed when the reader of stdout is gone.
+    # `print`, not `sys.stdout.flush()`: `sys.stdout` is None when it is closed at the start.
+    print(end="", flush=True)
+    if not (args.quiet or args.list or args.count):
+        print_summary(checked_count, broken_count)
     return status
