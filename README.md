@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/agent-factory-dev/linkcheck/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/agent-factory-dev/linkcheck/actions/workflows/ci.yml)
 
-A small Python command that checks the links in markdown files. It looks up the file or folder that each relative link points to, and the heading if the link names one, requests each web link, and prints the links that are broken. It reads inline links and reference-style links: `[text][id]`, `[id][]` or `[id]`, with a line `[id]: address` elsewhere in the file. It reads pictures too, and the link around a picture, inline or reference-style: in `[![CI][badge]][page]` it finds the address of the picture and that of the page behind it. It also finds bare web addresses in angle brackets, such as `<https://example.com>`, and takes them exactly as they are written.
+A small Python command that checks the links in markdown files. It looks up the file or folder that each relative link points to, and the heading if the link names one, requests each web link, and prints the links that are broken. It reads inline links and reference-style links: `[text][id]`, `[id][]` or `[id]`, with a line `[id]: address` elsewhere in the file. The address in that line can stand in angle brackets, which allows spaces in it: `[id]: <my file.md>`. It reads pictures too, and the link around a picture, inline or reference-style: in `[![CI][badge]][page]` it finds the address of the picture and that of the page behind it. It also finds bare web addresses in angle brackets, such as `<https://example.com>`, and takes them exactly as they are written.
 
 This is the demo repo of [Agent Factory](https://github.com/agent-factory-dev/agent-factory), which works on it through pull requests.
 

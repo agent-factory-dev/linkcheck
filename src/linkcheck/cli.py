@@ -69,9 +69,13 @@ BARE_ADDRESS = re.compile(rf"{UNESCAPED}<((?i:https?://)[^\s<>]+)>")
 ID = r"(?:\\[\s\S]|[^\[\]\\])+"
 # `[text][id]`, `[id][]` or `[id]`; it is a link only when the id has a definition.
 REFERENCE_LINK = re.compile(rf"{UNESCAPED}\[({ID})\](?:\[({ID})?\])?")
-# A line `[id]: address "title"`, title optional. `[^id]` is a footnote. A `)` is a normal character
-# in the address: no parentheses stand around it here. `<address>` is not supported.
-DEFINITION = re.compile(rf" {{0,3}}\[(?!\s*[\]^])({ID})\]:\s*(?!<)(\S++)(?:\s+(?:{TITLE}))?\s*")
+# A line `[id]: address "title"`, title optional. `[^id]` is a footnote. The address is the second
+# group when it stands in angle brackets, else the third one. In a plain address a `)` is a normal
+# character: no parentheses stand around it here.
+DEFINITION = re.compile(
+    rf" {{0,3}}\[(?!\s*[\]^])({ID})\]:\s*(?:<({BRACKETED_CHAR}++)>|(?!<)(\S++))"
+    rf"(?:\s+(?:{TITLE}))?\s*"
+)
 LINE = re.compile(r"^.+", re.MULTILINE)
 
 
@@ -213,7 +217,7 @@ def find_definitions(text: str) -> tuple[dict[str, str], list[tuple[int, int]]]:
         definition = DEFINITION.fullmatch(line[0])
         if definition:
             # The first definition of an id wins.
-            addresses.setdefault(normalize(definition[1]), definition[2])
+            addresses.setdefault(normalize(definition[1]), definition[2] or definition[3])
             spans.append(line.span())
     return addresses, spans
 
